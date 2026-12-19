@@ -1,12 +1,6 @@
-"""Multilingual localization module for KavachPay AI (6 Indian languages).
+"""Multilingual localization module for KavachPay AI (14 Indian language modes).
 
-Supported language codes:
-- en: English (India) — preserves exact canonical English strings
-- hi: हिन्दी (Hindi)
-- mr: मराठी (Marathi)
-- ta: தமிழ் (Tamil)
-- te: తెలుగు (Telugu)
-- bn: বাংলা (Bengali)
+Supported codes: en, hinglish, hi, mr, ta, te, bn, gu, kn, ml, pa, or, as, ur (RTL).
 """
 
 import re
@@ -14,15 +8,25 @@ from typing import Literal
 
 from app.schemas import IncidentReportDraft, RuleIndicator
 
-LanguageCode = Literal["en", "hi", "mr", "ta", "te", "bn"]
+LanguageCode = Literal[
+    "en", "hinglish", "hi", "mr", "ta", "te", "bn", "gu", "kn", "ml", "pa", "or", "as", "ur"
+]
 
 SUPPORTED_LANGUAGES: dict[str, dict[str, str]] = {
-    "en": {"name": "English", "native_name": "English", "bcp47": "en-IN"},
-    "hi": {"name": "Hindi", "native_name": "हिन्दी", "bcp47": "hi-IN"},
-    "mr": {"name": "Marathi", "native_name": "मराठी", "bcp47": "mr-IN"},
-    "ta": {"name": "Tamil", "native_name": "தமிழ்", "bcp47": "ta-IN"},
-    "te": {"name": "Telugu", "native_name": "తెలుగు", "bcp47": "te-IN"},
-    "bn": {"name": "Bengali", "native_name": "বাংলা", "bcp47": "bn-IN"},
+    "en": {"name": "English", "native_name": "English", "bcp47": "en-IN", "iso639": "en"},
+    "hinglish": {"name": "Hinglish (Simple)", "native_name": "Hinglish", "bcp47": "en-IN", "iso639": "hi"},
+    "hi": {"name": "Hindi", "native_name": "हिन्दी", "bcp47": "hi-IN", "iso639": "hi"},
+    "mr": {"name": "Marathi", "native_name": "मराठी", "bcp47": "mr-IN", "iso639": "mr"},
+    "ta": {"name": "Tamil", "native_name": "தமிழ்", "bcp47": "ta-IN", "iso639": "ta"},
+    "te": {"name": "Telugu", "native_name": "తెలుగు", "bcp47": "te-IN", "iso639": "te"},
+    "bn": {"name": "Bengali", "native_name": "বাংলা", "bcp47": "bn-IN", "iso639": "bn"},
+    "gu": {"name": "Gujarati", "native_name": "ગુજરાતી", "bcp47": "gu-IN", "iso639": "gu"},
+    "kn": {"name": "Kannada", "native_name": "ಕನ್ನಡ", "bcp47": "kn-IN", "iso639": "kn"},
+    "ml": {"name": "Malayalam", "native_name": "മലയാളം", "bcp47": "ml-IN", "iso639": "ml"},
+    "pa": {"name": "Punjabi", "native_name": "ਪੰਜਾਬੀ", "bcp47": "pa-IN", "iso639": "pa"},
+    "or": {"name": "Odia", "native_name": "ଓଡ଼ିଆ", "bcp47": "or-IN", "iso639": "or"},
+    "as": {"name": "Assamese", "native_name": "অসমীয়া", "bcp47": "as-IN", "iso639": "as"},
+    "ur": {"name": "Urdu", "native_name": "اردو", "bcp47": "ur-IN", "iso639": "ur"},
 }
 
 DEFAULT_LANGUAGE: LanguageCode = "en"
@@ -45,16 +49,27 @@ def build_language_instruction(language: str | None) -> str:
     lang = normalize_language(language)
     if lang == "en":
         return ""
+    if lang == "hinglish":
+        return (
+            "\nOUTPUT LANGUAGE REQUIREMENT:\n"
+            "- Write `input_summary` and every item in `uncertainties` in simple, friendly Hinglish (Hindi written in English/Latin letters, easy for everyday Indian families).\n"
+            "- Keep `evidence_spans`, `urgency_quotes`, `transcript_excerpt`, URLs, UPI IDs, phone numbers, "
+            "GSTINs, IFSC codes, and quoted numbers VERBATIM from the input artifact.\n"
+        )
     meta = SUPPORTED_LANGUAGES[lang]
     return (
         f"\nOUTPUT LANGUAGE REQUIREMENT:\n"
-        f"- Write `input_summary` and every item in `uncertainties` in {meta['native_name']} ({meta['name']}).\n"
+        f"- Write `input_summary` and every item in `uncertainties` in {meta['native_name']} ({meta['name']}) using simple everyday words (avoid technical jargon).\n"
         f"- Keep `evidence_spans`, `urgency_quotes`, `transcript_excerpt`, URLs, UPI IDs, phone numbers, "
-        f"GSTINs, and quoted numbers VERBATIM in the exact language/script from the input artifact.\n"
+        f"GSTINs, IFSC codes, and quoted numbers VERBATIM in the exact language/script from the input artifact.\n"
     )
 
 
 _DISCLAIMERS: dict[str, str] = {
+    "hinglish": (
+        "KavachPay AI sirf shuruati scam check (triage) help tool hai — ye koi legal faisla ya pakka probability nahi hai. "
+        "Ye kabhi paise bhejta, rokta ya wapas nahi karta. Koi bhi payment karne se pehle apne official bank app mein khud check karein."
+    ),
     "hi": (
         "KavachPay AI एक प्रारंभिक धोखाधड़ी-जांच (ट्रायाज) सहायक टूल है, यह सटीक धोखाधड़ी संभावना या कानूनी निर्णय नहीं है। "
         "यह कभी भी भुगतान शुरू, ब्लॉक या वापस नहीं करता। किसी भी लेन-देन से पहले आधिकारिक बैंक या मर्चेंट ऐप से स्वतंत्र रूप से पुष्टि करें।"
@@ -75,9 +90,42 @@ _DISCLAIMERS: dict[str, str] = {
         "KavachPay AI একটি প্রাথমিক জালিয়াতি-যাচাই সহায়ক টুল মাত্র; এটি কোনো নির্ভুল জালিয়াতির সম্ভাবনা বা আইনি সিদ্ধান্ত নয়। "
         "এটি কখনোই পেমেন্ট শুরু, ব্লক বা ফেরত দেয় না। লেনদেনের আগে সর্বদা অফিসিয়াল ব্যাংক বা মার্চেন্ট অ্যাপ থেকে নিজে যাচাই করুন।"
     ),
+    "gu": (
+        "KavachPay AI માત્ર પ્રારંભિક છેતરપિંડી તપાસ સહાયક ટૂલ છે; આ કોઈ કાનૂની નિર્ણય નથી. "
+        "કોઈપણ ચુકવણી કરતા પહેલાં હંમેશા તમારી સત્તાવાર બેંક/UPI એપમાં જાતે ખાતરી કરો."
+    ),
+    "kn": (
+        "KavachPay AI ಕೇವಲ ಪ್ರಾಥಮಿಕ ವಂಚನೆ-ಪರಿಶೀಲನಾ ಸಹಾಯಕ ಸಾಧನವಾಗಿದೆ; ಇದು ಕಾನೂನು ತೀರ್ಮಾನವಲ್ಲ. "
+        "ಹಣ ಪಾವತಿಸುವ ಮೊದಲು ಯಾವಾಗಲೂ ನಿಮ್ಮ ಅಧಿಕೃತ ಬ್ಯಾಂಕ್/UPI ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಿ."
+    ),
+    "ml": (
+        "KavachPay AI പ്രാഥമിക തട്ടിപ്പ്-പരിശോധനാ സഹായി മാത്രമാണ്; ഇത് നിയമപരമായ തീരുമാനമല്ല. "
+        "പണമടയ്ക്കും മുൻപ് എല്ലായ്പ്പോഴും ഔദ്യോഗിക ബാങ്ക്/UPI ആപ്പിൽ നേരിട്ട് ഉറപ്പാക്കുക."
+    ),
+    "pa": (
+        "KavachPay AI ਸਿਰਫ਼ ਸ਼ੁਰੂਆਤੀ ਠੱਗੀ-ਜਾਂਚ ਸਹਾਇਕ ਟੂਲ ਹੈ; ਇਹ ਕੋਈ ਕਾਨੂੰਨੀ ਫ਼ੈਸਲਾ ਨਹੀਂ ਹੈ। "
+        "ਕੋਈ ਵੀ ਭੁਗਤਾਨ ਕਰਨ ਤੋਂ ਪਹਿਲਾਂ ਆਪਣੇ ਅਧਿਕਾਰਤ ਬੈਂਕ/UPI ਐਪ ਵਿੱਚ ਖੁਦ ਜਾਂਚ ਕਰੋ।"
+    ),
+    "or": (
+        "KavachPay AI କେବଳ ପ୍ରାଥମିକ ଠକେଇ-ଯାଞ୍ଚ ସହାୟକ ଟୁଲ୍ ଅଟେ; ଏହା କୌଣସି ଆଇନଗତ ନିଷ୍ପତ୍ତି ନୁହେଁ। "
+        "ଟଙ୍କା ପଠାଇବା ପୂର୍ବରୁ ସର୍ବଦା ଅଫିସିଆଲ୍ ବ୍ୟାଙ୍କ/UPI ଆପ୍‌ରେ ଯାଞ୍ଚ କରନ୍ତୁ।"
+    ),
+    "as": (
+        "KavachPay AI কেৱল প্ৰাথমিক প্ৰৱঞ্চনা-পৰীক্ষা সহায়ক টুল; ই কোনো আইনী সিদ্ধান্ত নহয়। "
+        "টকা পঠোৱাৰ আগতে সদায় অফিচিয়েল বেংক/UPI এপত নিজে পৰীক্ষা কৰক।"
+    ),
+    "ur": (
+        "KavachPay AI صرف ابتدائی دھوکہ دہی جانچنے کا معاون ٹول ہے؛ یہ کوئی قانونی فیصلہ نہیں۔ "
+        "کسی بھی ادائیگی سے پہلے ہمیشہ اپنی سرکاری بینک/UPI ایپ میں خود تصدیق کریں۔"
+    ),
 }
 
 _HEURISTIC_LABELS: dict[str, dict[str, str]] = {
+    "hinglish": {
+        "HIGH_RISK": "Zyada Khatra (High Risk) — Savdhaan!",
+        "VERIFY_INDEPENDENTLY": "Pehle Khud Verify Karein",
+        "SAFE_LOOKING": "Koi Scam Signal Nahi Mila",
+    },
     "hi": {
         "HIGH_RISK": "उच्च जोखिम संकेत मिले",
         "VERIFY_INDEPENDENTLY": "कार्रवाई से पहले स्वतंत्र पुष्टि करें",
@@ -103,9 +151,110 @@ _HEURISTIC_LABELS: dict[str, dict[str, str]] = {
         "VERIFY_INDEPENDENTLY": "পদক্ষেপ নেওয়ার আগে নিজে যাচাই করুন",
         "SAFE_LOOKING": "পরিচিত কোনো জালিয়াতির লক্ষণ পাওয়া যায়নি",
     },
+    "gu": {
+        "HIGH_RISK": "ઉચ્ચ જોખમ સંકેતો મળ્યા",
+        "VERIFY_INDEPENDENTLY": "આગળ વધતા પહેલાં જાતે ખાતરી કરો",
+        "SAFE_LOOKING": "કોઈ જાણીતા છેતરપિંડી સંકેતો મળ્યા નથી",
+    },
+    "kn": {
+        "HIGH_RISK": "ಹೆಚ್ಚಿನ ಅಪಾಯದ ಸೂಚನೆಗಳು ಪತ್ತೆಯಾಗಿವೆ",
+        "VERIFY_INDEPENDENTLY": "ಮುಂದುವರಿಯುವ ಮೊದಲು ಸ್ವತಃ ಪರಿಶೀಲಿಸಿ",
+        "SAFE_LOOKING": "ತಿಳಿದ ವಂಚನೆ ಸೂಚನೆಗಳು ಕಂಡುಬಂದಿಲ್ಲ",
+    },
+    "ml": {
+        "HIGH_RISK": "ഉയർന്ന അപകട സൂചനകൾ കണ്ടെത്തി",
+        "VERIFY_INDEPENDENTLY": "പ്രവർത്തിക്കും മുൻപ് നേരിട്ട് ഉറപ്പാക്കുക",
+        "SAFE_LOOKING": "തട്ടിപ്പ് സൂചനകൾ ഒന്നും കണ്ടില്ല",
+    },
+    "pa": {
+        "HIGH_RISK": "ਉੱਚ ਜੋਖ਼ਮ ਸੰਕੇਤ ਮਿਲੇ",
+        "VERIFY_INDEPENDENTLY": "ਅੱਗੇ ਵਧਣ ਤੋਂ ਪਹਿਲਾਂ ਖੁਦ ਜਾਂਚ ਕਰੋ",
+        "SAFE_LOOKING": "ਕੋਈ ਜਾਣਿਆ ਠੱਗੀ ਸੰਕੇਤ ਨਹੀਂ ਮਿਲਿਆ",
+    },
+    "or": {
+        "HIGH_RISK": "ଉଚ୍ଚ ବିପଦ ସଂକେତ ମିଳିଲା",
+        "VERIFY_INDEPENDENTLY": "ପଦକ୍ଷେପ ନେବା ପୂର୍ବରୁ ନିଜେ ଯାଞ୍ଚ କରନ୍ତୁ",
+        "SAFE_LOOKING": "କୌଣସି ଜଣାଶୁଣା ଠକେଇ ସଂକେତ ମିଳିନାହିଁ",
+    },
+    "as": {
+        "HIGH_RISK": "উচ্চ বিপদৰ সংকেত পোৱা গৈছে",
+        "VERIFY_INDEPENDENTLY": "আগবাঢ়ি যোৱাৰ আগতে নিজে পৰীক্ষা কৰক",
+        "SAFE_LOOKING": "কোনো জনা প্ৰৱঞ্চনাৰ সংকেত পোৱা নাই",
+    },
+    "ur": {
+        "HIGH_RISK": "زیادہ خطرے کے اشارے ملے",
+        "VERIFY_INDEPENDENTLY": "عمل کرنے سے پہلے خود تصدیق کریں",
+        "SAFE_LOOKING": "دھوکہ دہی کا کوئی معروف اشارہ نہیں ملا",
+    },
 }
 
 _RULE_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
+    "hinglish": {
+        "pin_to_receive_money": (
+            "Paise lene ke liye UPI PIN / QR maanga gaya",
+            "Paise ya refund receive karne ke liye kabhi UPI PIN daalne ya QR scan karne ki zaroorat nahi hoti. PIN daalne se hamesha paise KATTE hain.",
+        ),
+        "otp_or_credential_request": (
+            "OTP, PIN ya banking password maanga gaya",
+            "Asli bank, UPI app ya sarkari officer kabhi OTP, CVV, ATM PIN ya password nahi maangte.",
+        ),
+        "remote_access_app_request": (
+            "Screen-share / Remote Access app install karne ko kaha",
+            "Scammers AnyDesk, TeamViewer, QuickSupport ya RustDesk se aapka OTP dekh kar account khali kar sakte hain.",
+        ),
+        "vishing_coercion_or_impersonation": (
+            "Fake Police / CBI / TRAI Call ('Digital Arrest' Scam)",
+            "Asli Police, CBI, ED, TRAI ya bank officer kabhi 'Digital Arrest' nahi karte, call kaatne se mana nahi karte, ya 'safe account' mein paise nahi maangte. Turant call kaat dein.",
+        ),
+        "suspicious_apk_download": (
+            "Nakli APK app download link",
+            "Bijli bill, challan ya KYC ke naam par `.apk` file bhej kar SMS OTP churaya jata hai. Sirf official Play Store/App Store use karein.",
+        ),
+        "suspicious_upi_deeplink": (
+            "Khatarnak UPI payment / AutoPay link",
+            "`upi://pay` ya `upi://mandate` link se aapke account se paise jate hain — refund nahi aata. Approve karne se pehle dhyan se dekhein.",
+        ),
+        "urgency_or_fear_manipulation": (
+            "Jaldbaazi ya darr dikhaya ja raha hai",
+            "Scammers account block, KYC expiry ya police case ka darr dikha kar bina soche paise bhejne ka pressure dalte hain.",
+        ),
+        "suspicious_or_lookalike_url": (
+            "Sandigdh ya nakli website link",
+            "Ye link kisi asli Indian bank ya sarkari site (`.bank.in`, `.gov.in`) ka nahi lag raha. Is link ko mat kholein.",
+        ),
+        "invoice_gst_and_math_mismatch": (
+            "Invoice mein GSTIN / IFSC ya hisaab ki gadbadi",
+            "GSTIN check digit, IFSC format ya bill ke total/tax calculation mein galti mili — ye nakli bill ka bada sanket hai.",
+        ),
+        "beneficiary_mismatch": (
+            "Company bill mein personal UPI/account",
+            "Payment kisi personal UPI ID ya email par maanga ja raha hai jo company ke naam se match nahi karta.",
+        ),
+        "suspicious_pdf_action": (
+            "PDF ke andar chhupa script / action",
+            "Asli bank statement ya bill PDF mein JavaScript ya launch action nahi hota. Iske andar click na karein.",
+        ),
+        "investment_or_task_scam": (
+            "Guaranteed profit / Prepaid Task scam",
+            "Roz pakka munafa, VIP IPO/trading group ya Telegram task bol kar scammers paise fasa lete hain.",
+        ),
+        "suspicious_lure_file": (
+            "Sandigdh attachment file (.zip / .html / .vcf)",
+            "WhatsApp/email par aayi ajeeb file mat kholein — ye phone hack karne ya fake login dikhane ke liye hoti hai.",
+        ),
+        "bank_account_change_bec": (
+            "Vendor bank account badalne ki urgent request",
+            "Kisi naye account mein payment bhejne se pehle purane saved official number par call karke confirm karein.",
+        ),
+        "fake_payment_screenshot_warning": (
+            "Payment screenshot par bharosa mat karein",
+            "Fake PhonePe/GPay screenshot aur SMS aam hain. Maal dene se pehle apne bank/UPI app mein paisa aaya hai ya nahi zaroor dekhein.",
+        ),
+        "personal_number_bank_alert": (
+            "Personal mobile / promo header se bank alert",
+            "Asli bank alerts official `-S`/`-T`/`-G` header se aate hain, personal 10-digit number ya `-P` promo SMS se nahi.",
+        ),
+    },
     "hi": {
         "pin_to_receive_money": (
             "पैसे प्राप्त करने के लिए UPI PIN / QR मांगा गया",
@@ -154,6 +303,22 @@ _RULE_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
         "investment_or_task_scam": (
             "गारंटीड रिटर्न निवेश या प्रीपेड टास्क ठगी",
             "ठग 'पक्का दैनिक मुनाफा', नकली VIP स्टॉक/IPO/क्रिप्टो ग्रुप या Telegram प्रीपेड टास्क का लालच देकर पैसे फंसाते हैं और निकासी के नाम पर और रकम मांगते हैं।",
+        ),
+        "suspicious_lure_file": (
+            "संदिग्ध अटैचमेंट फ़ाइल (.zip / .html / .vcf)",
+            "अज्ञात `.pdf.apk`, `.zip`, `.html` या `.vcf` फ़ाइल न खोलें — इनका उपयोग लॉगिन चुराने या मैलवेयर फैलाने में होता है।",
+        ),
+        "bank_account_change_bec": (
+            "बैंक खाता बदलने की संदिग्ध मांग (BEC जोखिम)",
+            "नए बैंक खाते में भुगतान करने से पहले पुराने आधिकारिक नंबर पर कॉल करके विक्रेता से पुष्टि करें।",
+        ),
+        "fake_payment_screenshot_warning": (
+            "भुगतान स्क्रीनशॉट पर भरोसा न करें — ऐप में जांचें",
+            "नकली PhonePe/GPay/Paytm स्क्रीनशॉट आम हैं। अपने स्वयं के बैंक/UPI ऐप में राशि आने की पुष्टि के बिना सामान न दें।",
+        ),
+        "personal_number_bank_alert": (
+            "व्यक्तिगत नंबर या प्रमोशनल हेडर से बैंक अलर्ट",
+            "असली बैंक अलर्ट आधिकारिक `-S`/`-T`/`-G` DLT हेडर से आते हैं, व्यक्तिगत 10-अंकीय नंबर या `-P` प्रमोशनल SMS से नहीं।",
         ),
     },
     "mr": {
@@ -205,6 +370,22 @@ _RULE_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
             "हमी परतावा गुंतवणूक किंवा प्रीपेड टास्क फसवणूक",
             "ठग 'खात्रीशीर नफा', बनावट VIP स्टॉक/IPO ग्रुप किंवा Telegram टास्कचे आमिष दाखवून पैसे अडकवतात.",
         ),
+        "suspicious_lure_file": (
+            "संशयास्पद संलग्नक फाईल (.zip / .html / .vcf)",
+            "अनोळखी `.pdf.apk`, `.zip`, `.html` किंवा `.vcf` फाईल उघडू नका.",
+        ),
+        "bank_account_change_bec": (
+            "बँक खाते बदलण्याची संशयास्पद विनंती",
+            "नवीन खात्यात पैसे पाठवण्यापूर्वी जुन्या अधिकृत नंबरवर कॉल करून खात्री करा.",
+        ),
+        "fake_payment_screenshot_warning": (
+            "पेमेंट स्क्रीनशॉटवर विश्वास ठेवू नका",
+            "बनावट PhonePe/GPay स्क्रीनशॉट सामान्य आहेत; स्वतःच्या बँक/UPI अ‍ॅपमध्ये रक्कम तपासा.",
+        ),
+        "personal_number_bank_alert": (
+            "वैयक्तिक नंबर किंवा प्रोमो हेडरवरून बँक अलर्ट",
+            "खरे बँक अलर्ट अधिकृत `-S`/`-T`/`-G` हेडरने येतात, वैयक्तिक 10-अंकी नंबरवरून नाही.",
+        ),
     },
     "ta": {
         "pin_to_receive_money": (
@@ -254,6 +435,22 @@ _RULE_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
         "investment_or_task_scam": (
             "உறுதியான லாப முதலீடு / டாஸ்க் மோசடி",
             "உறுதியான தினசரி லாபம், போலி VIP பங்கு/IPO குழு அல்லது Telegram டாஸ்க் பெயரில் பணத்தைப் பறிக்கும் மோசடி.",
+        ),
+        "suspicious_lure_file": (
+            "சந்தேகத்திற்குரிய இணைப்பு கோப்பு (.zip / .html / .vcf)",
+            "அறியப்படாத `.pdf.apk`, `.zip`, `.html` அல்லது `.vcf` கோப்புகளைத் திறக்க வேண்டாம்.",
+        ),
+        "bank_account_change_bec": (
+            "வங்கிக் கணக்கு மாற்றக் கோரிக்கை (BEC ஆபத்து)",
+            "புதிய கணக்கில் பணம் அனுப்பும் முன் பழைய அதிகாரப்பூர்வ எண்ணில் அழைத்து உறுதிப்படுத்தவும்.",
+        ),
+        "fake_payment_screenshot_warning": (
+            "கட்டண ஸ்கிரீன்ஷாட்டை மட்டும் நம்ப வேண்டாம்",
+            "போலி PhonePe/GPay ஸ்கிரீன்ஷாட்கள் சாதாரணம்; உங்கள் வங்கி/UPI செயலியில் பணம் வந்ததை உறுதிசெய்யவும்.",
+        ),
+        "personal_number_bank_alert": (
+            "தனிப்பட்ட எண்ணில் இருந்து வங்கி/KYC எச்சரிக்கை",
+            "உண்மையான வங்கி அறிவிப்புகள் அதிகாரப்பூர்வ `-S`/`-T`/`-G` ஹெடர் வழியே மட்டுமே வரும்.",
         ),
     },
     "te": {
@@ -305,6 +502,22 @@ _RULE_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
             "గ్యారంటీ రిటర్న్ పెట్టుబడి / టాస్క్ మోసం",
             "నిశ్చిత రోజువారీ లాభాలు, నకిలీ VIP స్టాక్/IPO గ్రూపులు లేదా Telegram టాస్క్‌ల పేరుతో డబ్బు దోచే మోసం.",
         ),
+        "suspicious_lure_file": (
+            "అనుమానాస్పద ఫైల్ అటాచ్‌మెంట్ (.zip / .html / .vcf)",
+            "తెలియని `.pdf.apk`, `.zip`, `.html`, `.vcf` ఫైల్స్ తెరవకండి.",
+        ),
+        "bank_account_change_bec": (
+            "బ్యాంక్ ఖాతా మార్పు అభ్యర్థన (BEC ప్రమాదం)",
+            "కొత్త ఖాతాకు డబ్బు పంపే ముందు పాత అధికారిక నంబర్‌కు కాల్ చేసి ధృవీకరించండి.",
+        ),
+        "fake_payment_screenshot_warning": (
+            "పేమెంట్ స్క్రీన్‌షాట్‌ను మాత్రమే నమ్మకండి",
+            "నకిలీ PhonePe/GPay స్క్రీన్‌షాట్‌లు సాధారణం; మీ బ్యాంక్/UPI యాప్‌లో డబ్బు క్రెడిట్ అయిందో చూడండి.",
+        ),
+        "personal_number_bank_alert": (
+            "వ్యక్తిగత నంబర్ / ప్రోమో హెడర్ నుండి బ్యాంక్ అలర్ట్",
+            "నిజమైన బ్యాంక్ అలర్ట్‌లు `-S`/`-T`/`-G` హెడర్లతో వస్తాయి, వ్యక్తిగత 10-అంకెల నంబర్ల నుండి కాదు.",
+        ),
     },
     "bn": {
         "pin_to_receive_money": (
@@ -355,10 +568,33 @@ _RULE_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
             "নিশ্চিত লাভের বিনিয়োগ বা প্রিপেইড টাস্ক প্রতারণা",
             "প্রতারকরা 'নিশ্চিত দৈনিক লাভ', ভুয়া VIP স্টক/IPO গ্রুপ বা Telegram টাস্কের লোভ দেখিয়ে টাকা আটকে রাখে।",
         ),
+        "suspicious_lure_file": (
+            "সন্দেহজনক ফাইল অ্যাটাচমেন্ট (.zip / .html / .vcf)",
+            "অচেনা `.pdf.apk`, `.zip`, `.html` বা `.vcf` ফাইল খুলবেন না।",
+        ),
+        "bank_account_change_bec": (
+            "ব্যাংক অ্যাকাউন্ট পরিবর্তনের অনুরোধ (BEC ঝুঁকি)",
+            "নতুন অ্যাকাউন্টে টাকা পাঠানোর আগে পুরনো অফিসিয়াল নম্বরে ফোন করে নিশ্চিত করুন।",
+        ),
+        "fake_payment_screenshot_warning": (
+            "পেমেন্ট স্ক্রিনশট দেখে বিশ্বাস করবেন না",
+            "ভুয়া PhonePe/GPay স্ক্রিনশট খুব সাধারণ; নিজের ব্যাংক/UPI অ্যাপে টাকা ঢুকেছে কিনা যাচাই করুন।",
+        ),
+        "personal_number_bank_alert": (
+            "ব্যক্তিগত নম্বর বা প্রোমো হেডার থেকে ব্যাংক অ্যালার্ট",
+            "আসল ব্যাংক অ্যালার্ট `-S`/`-T`/`-G` হেডার থেকে আসে, ব্যক্তিগত ১০-অঙ্কের নম্বর থেকে নয়।",
+        ),
     },
 }
 
 _SAFE_SIGNALS: dict[str, dict[str, str]] = {
+    "hinglish": {
+        "no_cred": "Koi OTP, PIN ya password nahi maanga gaya",
+        "no_remote": "Koi screen-share ya remote app nahi maanga gaya",
+        "official_url": "Link official Indian bank/gov list se match karta hai",
+        "no_bad_url": "Koi nakli ya sandigdh link nahi mila",
+        "no_urgency": "Koi dhamki ya jaldbaazi nahi mili",
+    },
     "hi": {
         "no_cred": "कोई OTP, PIN या गुप्त क्रेडेंशियल नहीं मांगा गया",
         "no_remote": "कोई रिमोट-एक्सेस या स्क्रीन-शेयरिंग अनुरोध नहीं मिला",
@@ -397,6 +633,19 @@ _SAFE_SIGNALS: dict[str, dict[str, str]] = {
 }
 
 _ACTIONS: dict[str, dict[str, str]] = {
+    "hinglish": {
+        "hang_up": "TURANT CALL KAAT DEIN agar aap call ya video call par hain. Koi asli Police, CBI, ED, TRAI ya bank officer 'Digital Arrest' nahi karta.",
+        "high_stop": "Paise MAT bhejein, QR scan MAT karein, link MAT kholein, aur OTP/PIN bilkul share MAT karein.",
+        "high_remote": "Agar kisi ke kehne par AnyDesk, TeamViewer, QuickSupport ya RustDesk install kiya hai to turant uninstall karein.",
+        "high_invoice": "Payment se pehle purane official record ke number par call karke vendor se confirm karein.",
+        "high_1930": "Agar paise kat gaye hain ya OTP chala gaya hai, turant 1930 par call karein aur bank/UPI account block karwayein.",
+        "high_report": "Number block/report karein, cybercrime.gov.in par complaint darj karein, aur Chakshu (sancharsaathi.gov.in) par report karein.",
+        "verify_1": "Is message ke link, phone number ya UPI ID par seedha bharosa na karein.",
+        "verify_2": "Apna official bank/UPI app khud khol kar check karein.",
+        "verify_3": "Kisi bhi payment ya KYC request ko alag se official helpline se confirm karein.",
+        "safe_1": "Koi common scam signal nahi mila, phir bhi official bank/UPI app mein cross-check karein.",
+        "safe_2": "Agar koi anjaan transaction dikhe to card ke peeche likhe official bank number par turant call karein.",
+    },
     "hi": {
         "hang_up": "अगर आप अभी कॉल या वीडियो कॉल पर हैं तो तुरंत कॉल काट दें। कोई भी असली पुलिस, CBI, ED, TRAI या बैंक अधिकारी 'डिजिटल अरेस्ट' नहीं करता या 'सेफ अकाउंट' में पैसे नहीं मांगता।",
         "high_stop": "पैसे न भेजें, QR कोड स्कैन न करें, लिंक पर क्लिक न करें और OTP/PIN बिल्कुल साझा न करें।",

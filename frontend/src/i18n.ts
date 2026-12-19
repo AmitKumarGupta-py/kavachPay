@@ -1,19 +1,42 @@
-export type AppLanguage = "en" | "hi" | "mr" | "ta" | "te" | "bn";
+export type AppLanguage =
+  | "en"
+  | "hinglish"
+  | "hi"
+  | "mr"
+  | "ta"
+  | "te"
+  | "bn"
+  | "gu"
+  | "kn"
+  | "ml"
+  | "pa"
+  | "or"
+  | "as"
+  | "ur";
 
 export interface LanguageOption {
   code: AppLanguage;
   nativeName: string;
   englishName: string;
   bcp47: string;
+  dir?: "ltr" | "rtl";
 }
 
 export const LANGUAGE_OPTIONS: LanguageOption[] = [
   { code: "en", nativeName: "English", englishName: "English", bcp47: "en-IN" },
+  { code: "hinglish", nativeName: "Hinglish", englishName: "Simple Hindi+Eng", bcp47: "en-IN" },
   { code: "hi", nativeName: "हिन्दी", englishName: "Hindi", bcp47: "hi-IN" },
   { code: "mr", nativeName: "मराठी", englishName: "Marathi", bcp47: "mr-IN" },
   { code: "ta", nativeName: "தமிழ்", englishName: "Tamil", bcp47: "ta-IN" },
   { code: "te", nativeName: "తెలుగు", englishName: "Telugu", bcp47: "te-IN" },
   { code: "bn", nativeName: "বাংলা", englishName: "Bengali", bcp47: "bn-IN" },
+  { code: "gu", nativeName: "ગુજરાતી", englishName: "Gujarati", bcp47: "gu-IN" },
+  { code: "kn", nativeName: "ಕನ್ನಡ", englishName: "Kannada", bcp47: "kn-IN" },
+  { code: "ml", nativeName: "മലയാളം", englishName: "Malayalam", bcp47: "ml-IN" },
+  { code: "pa", nativeName: "ਪੰਜਾਬੀ", englishName: "Punjabi", bcp47: "pa-IN" },
+  { code: "or", nativeName: "ଓଡ଼ିଆ", englishName: "Odia", bcp47: "or-IN" },
+  { code: "as", nativeName: "অসমীয়া", englishName: "Assamese", bcp47: "as-IN" },
+  { code: "ur", nativeName: "اردو", englishName: "Urdu", bcp47: "ur-IN", dir: "rtl" },
 ];
 
 export function getLanguageMeta(code: AppLanguage): LanguageOption {
@@ -154,7 +177,16 @@ export interface UiCopy {
   audioContextPlaceholder: string;
 }
 
-export const UI_COPY: Record<AppLanguage, UiCopy> = {
+export const UI_COPY: Record<AppLanguage, UiCopy> = new Proxy(
+  {} as Record<AppLanguage, UiCopy>,
+  {
+    get(_target, prop: string) {
+      return BASE_UI_COPY[prop as AppLanguage] ?? BASE_UI_COPY.en;
+    },
+  }
+);
+
+const BASE_UI_COPY: Partial<Record<AppLanguage, UiCopy>> & { en: UiCopy } = {
   en: {
     subtitle: "UPI, Phishing & Invoice Scam Triage Shield",
     helplineButton: "1930 Cyber Helpline",
@@ -331,6 +363,166 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     fileContextPlaceholder: "e.g., Received on WhatsApp claiming electricity disconnection notice",
     audioContextPlaceholder:
       "e.g., Unknown +91 number claiming Mumbai Police digital arrest on WhatsApp call",
+  },
+  hinglish: {
+    subtitle: "UPI, Phishing aur Invoice Scam Suraksha Kavach",
+    helplineButton: "1930 Cyber Helpline",
+    safetyBanner:
+      "Sirf shuruati scam check tool — paise milne ke liye kabhi OTP mat batao aur UPI PIN mat daalo.",
+    statusOnline: "AI Shield Online",
+    statusFallback: "Sirf Rules Mode",
+    statusOffline: "Backend Offline",
+    statusChecking: "Check ho raha hai",
+    sampleHeading: "1-Click Indian Scam & Safe Examples",
+    sampleHint: "Card par click karein — phir Analyze Risk dabayein",
+    sampleLabels: {
+      "upi-pin-receive": { label: "UPI PIN / QR Receive Trap", badge: "UPI Scam" },
+      "sbi-kyc-phishing": { label: "Fake Bank KYC SMS", badge: "Phishing" },
+      "digital-arrest-vishing": { label: "TRAI / CBI 'Digital Arrest' Call", badge: "Voice Call" },
+      "doctored-invoice": { label: "Fake Vendor Bill", badge: "Invoice Fraud" },
+      "legit-bank-alert": { label: "Asli Bank Alert (Safe)", badge: "Safe" },
+    },
+    tabText: "Text / Link / UPI",
+    tabFile: "Screenshot / PDF",
+    tabVoice: "Voice / Call Shield",
+    textLabel: "Sandigdh SMS, WhatsApp, link, UPI ya bill text",
+    textPlaceholder: "Message, link ya UPI ID yahan paste karein (ya bol kar likhein)...",
+    paste: "Paste",
+    clear: "Saaf karein",
+    speak: "Bolein",
+    stopMic: "Mic band",
+    preScan: "Quick Scan:",
+    ctrlEnterHint: "Ctrl+Enter dabayein ya Analyze Risk click karein",
+    fileDropTitle: "Screenshot/PDF yahan chhodein ya upload karein",
+    fileDropSubtitle: "PNG, JPEG, WEBP ya PDF (max 5 MB)",
+    fileContextLabel: "Extra detail (ye kahan mila?)",
+    voiceBannerTitle: "Voice Call Scam (Vishing) Shield",
+    voiceBannerDesc:
+      "Caller ne jo kaha bolein, speakerphone call record karein, ya WhatsApp voice note (.opus/.mp3/.wav) upload karein.",
+    voiceModeDictate: "Bol kar likhein",
+    voiceModeAudio: "Audio Record / Upload",
+    startSpeaking: "Bolna shuru karein",
+    stopDictating: "Rokein",
+    clearTranscript: "Saaf karein",
+    voicePlaceholder: "Aapki boli hui baat yahan dikhegi...",
+    recordTitle: "1. Live Call / Voice Record",
+    recordDesc: "Speakerphone call record karein (90 sec tak).",
+    startRecording: "Recording shuru",
+    uploadAudioTitle: "2. Ya Call / WhatsApp Audio Upload",
+    uploadAudioSubtitle: "MP3, WAV, OPUS, M4A, WEBM, OGG, AMR (max 5 MB)",
+    audioContextLabel: "Call context (kiske naam se call aaya?)",
+    groundingToggle: "Google Search verify",
+    autoSpeakToggle: "Natija bol kar sunao",
+    analyzeRisk: "Risk Check Karein",
+    analyzing: "Check ho raha hai...",
+    cancel: "Cancel",
+    retry: "Dobara try",
+    recentScans: "Haal ke scans:",
+    stages: ["Input padh rahe hain", "AI check", "Rules & verify"],
+    watchLiveThinking: "AI Soch Dekhein",
+    hideThinking: "Chhupayein",
+    verdictHeadline: {
+      HIGH_RISK: "RUKO — LIKELY SCAM (PAISE YA OTP MAT DO)",
+      VERIFY_INDEPENDENTLY: "THAHRO — PEHLE KHUD CHECK KARO",
+      SAFE_LOOKING: "SAFE LAG RAHA HAI — KOI SCAM SIGNAL NAHI",
+    },
+    verdictAction: {
+      HIGH_RISK:
+        "UPI PIN mat daalo, QR scan mat karo, OTP mat batao. Agar paise kat gaye hain to turant 1930 call karo.",
+      VERIFY_INDEPENDENTLY:
+        "Is message ke link ya number par mat jao. Apna official bank/UPI app khol kar check karo.",
+      SAFE_LOOKING:
+        "Koi scam signal nahi mila. Phir bhi anjaan transaction official bank app mein confirm karein.",
+    },
+    doRightNow: "Abhi kya karein",
+    call1930: "1930 Call Karein",
+    chakshuReport: "Chakshu Report",
+    readAloud: "Bol kar sunao",
+    stopVoice: "Awaaz band",
+    copyFamilyAlert: "Family Alert Copy",
+    alertCopied: "Copy ho gaya",
+    exportTxt: ".txt Download",
+    highFlags: "Bade Khatre",
+    medLowFlags: "Medium / Low",
+    safeChecks: "Safe Checks",
+    webGrounding: "Web Check",
+    whyInspect: "Kyun (click karein):",
+    whySafe: "Kyun:",
+    zeroIndicators: "0 scam signals mile",
+    transcriptHeading: "Call Audio Transcript (Edit kar sakte hain)",
+    highlightHeading: "Message mein sandigdh hisse",
+    clickToJump: "Samajhne ke liye highlighted line par click karein",
+    matchedIndicatorsHeading: "Pakde gaye Risk Signals",
+    filterAll: "Sab",
+    filterHigh: "High",
+    filterMedium: "Medium",
+    filterLow: "Low",
+    evidenceLabel: "Saboot:",
+    checksPassedHeading: "Safe Checks Pass Hue",
+    invoiceAuditHeading: "Invoice aur GSTIN Check",
+    gstinValid: "GSTIN sahi hai",
+    gstinInvalid: "GSTIN galat hai",
+    noGstin: "GSTIN nahi diya",
+    mathChecked: "Hisaab check hua",
+    mathSkipped: "Poora total nahi mila",
+    noInvoiceErrors: "GSTIN, IFSC ya hisaab mein koi galti nahi mili.",
+    groundingHeading: "Google Search Verification",
+    groundingStatus: {
+      corroborated: "Search se confirm",
+      not_independently_confirmed: "Confirm nahi hua",
+      unavailable: "Available nahi",
+      not_requested: "Skip kiya",
+    },
+    checklistHeading: "Safety Checklist",
+    doneLabel: "done",
+    uncertaintiesHeading: "Limitations",
+    noUncertainties: "Koi badi kami nahi mili.",
+    partialFallbackNotice:
+      "Gemini AI abhi busy hai — ye result turant Python safety rules par based hai.",
+    reportHeading: "1930 Complaint Draft",
+    reportSub: "National Cyber Helpline 1930 ya bank dispute ke liye ready summary",
+    copyDraft: "Draft Copy",
+    copied: "Copy ho gaya",
+    traceHeading: "Decision Trace",
+    copyTrace: "Copy Trace",
+    copiedTrace: "Copy ho gaya",
+    thinkHeading: "Agent Think Mode",
+    thinkLiveBadge: "Live Thinking",
+    thinkShow: "Khula hai",
+    thinkExpand: "Click karke dekhein",
+    thinkHide: "Chhupayein",
+    thinkCopy: "Copy",
+    footerTagline:
+      "KavachPay AI — Sirf madad ke liye • OTP mat batao aur paise lene ke liye UPI PIN mat daalo",
+    privacyModeLabel: "History save karo",
+    privacyModeOn: "Private Mode (No History)",
+    shareAlert: "Alert Share",
+    privacyUploadHint:
+      "Privacy tip: Upload se pehle OTP, card number ya Aadhaar blur kar dein.",
+    autoSpeakWarning:
+      "Public jagah ya call ke beech auto-speak band rakhein.",
+    recordingConsentNote:
+      "Call recording sirf check ke liye rakhein; public share na karein.",
+    noLocalVoiceWarning:
+      "Browser mein is language ki voice nahi mili — AI Voice button try kar sakte hain.",
+    defangLinksToggle: "Links safe (defang) karo",
+    clearDetails: "Saaf karein",
+    utrHint: "UPI UTR aam taur par 12 digit ka hota hai — ek baar check karein.",
+    qrDetectedLabel: "QR Code padha gaya (offline)",
+    officialDomainBadge: "Official",
+    externalDomainBadge: "Bahri link",
+    subjectLabel: "Subject:",
+    clipboardBlockedMsg: "Clipboard block hai — neeche se manual copy kar lein.",
+    removeLabel: "Hatayein",
+    contextChips: ["WhatsApp message", "SMS / KYC link", "UPI QR request", "Vendor PDF bill"],
+    vishingChips: [
+      "Police / CBI / TRAI ban kar call",
+      "Bank KYC / Fraud dept call",
+      "IVR 'Press 1' call",
+      "Relative emergency call",
+    ],
+    fileContextPlaceholder: "jaise: WhatsApp par bijli bill katne ka notice aaya",
+    audioContextPlaceholder: "jaise: Unknown +91 number se Digital Arrest call",
   },
   hi: {
     subtitle: "UPI, फ़िशिंग और इनवॉइस धोखाधड़ी सुरक्षा कवच",

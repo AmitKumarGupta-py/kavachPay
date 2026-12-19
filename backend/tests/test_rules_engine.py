@@ -550,3 +550,103 @@ def test_validators_media_hardening_and_metadata_stripping() -> None:
     assert inspected.page_count == 1
     assert "http://sbi-trap.xyz/pay" in inspected.extracted_uris
     assert "JavaScript" in inspected.suspicious_actions
+
+
+def test_bec_lure_files_fake_screenshot_dlt_and_ifsc() -> None:
+    bec_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="Urgent notice: our bank account has been changed. Please pay to new account IFSC: HDFC0001234",
+    )
+    assert any(i.code == "bank_account_change_bec" and i.severity == "high" for i in bec_inds)
+
+    lure_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="Open attached challan_notice.pdf.apk or invoice_login.html immediately",
+    )
+    assert any(i.code == "suspicious_lure_file" for i in lure_inds)
+
+    shot_inds, _, _ = evaluate_rules(
+        _base_evidence(fake_payment_screenshot_detected=True),
+        raw_text="Paid successfully check screenshot",
+    )
+    assert any(i.code == "fake_payment_screenshot_warning" for i in shot_inds)
+
+    promo_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="VM-HDFCBK-P: Dear SBI customer KYC expires today",
+    )
+    assert any(i.code == "personal_number_bank_alert" for i in promo_inds)
+
+    personal_inds, _, _ = evaluate_rules(
+        _base_evidence(phone_numbers_found=["9876543210"]),
+        raw_text="SBI KYC expired, account will be blocked. Call 9876543210",
+    )
+    assert any(i.code == "personal_number_bank_alert" for i in personal_inds)
+
+    # Invalid IFSC inside invoice triggers discrepancy
+    bad_ifsc_inds, _, bad_audit = evaluate_rules(
+        _base_evidence(invoice_data=InvoiceExtractedData(is_invoice=True, vendor_name="Test")),
+        raw_text="Pay invoice. IFSC: HDFC1234567",
+    )
+    assert bad_audit is not None and any("IFSC" in d for d in bad_audit.discrepancies)
+    assert any(i.code == "invoice_gst_and_math_mismatch" for i in bad_ifsc_inds)
+
+
+def test_romanized_new_languages_and_script_detection() -> None:
+    from app.rules_engine import detect_script_language
+
+    assert detect_script_language("आप डिजिटल अरेस्ट में हैं") == "hi"
+    assert detect_script_language("तुम्ही डिजिटल अरेस्ट मध्ये आहात") == "mr"
+    assert detect_script_language("நீங்கள் டிஜிட்டல் அரெஸ்ட்") == "ta"
+    assert detect_script_language("మీరు డిజిటల్ అరెస్ట్") == "te"
+    assert detect_script_language("আপনি ডিজিটাল অ্যারেস্ট") == "bn"
+    assert detect_script_language("તમે ડિજિટલ અરેસ્ટ") == "gu"
+    assert detect_script_language("ನೀವು ಡಿಜಿಟಲ್ ಅರೆಸ್ಟ್") == "kn"
+    assert detect_script_language("നിങ്ങൾ ഡിജിറ്റൽ അറസ്റ്റ്") == "ml"
+    assert detect_script_language("ਤੁਸੀਂ ਡਿਜੀਟਲ ਅਰੈਸਟ") == "pa"
+    assert detect_script_language("ଆପଣ ଡିଜିଟାଲ୍ ଆରେଷ୍ଟ") == "or"
+    assert detect_script_language("آپ ڈیجیٹل اریسٹ میں ہیں") == "ur"
+
+    # Romanized Tanglish / Benglish / Marathi
+    for script in (
+        "Neenga digital arrest la irukinga, otp sollunga",
+        "Tumi call katbe na, kauke bolben na, otp bolun",
+        "Call cut karu naka, konalahi sangu naka",
+    ):
+        inds, _, _ = evaluate_rules(_base_evidence(), raw_text=script)
+        assert any(
+            i.code in ("vishing_coercion_or_impersonation", "otp_or_credential_request")
+            for i in inds
+        ), f"Expected Romanized rule on: {script}"
+
+    # Gujarati / Kannada / Urdu native fallback
+    for script in (
+        "તમે ડિજિટલ અરેસ્ટ છો, OTP કહો",
+        "ನೀವು ಡಿಜಿಟಲ್ ಅರೆಸ್ಟ್, OTP ಹೇಳಿ",
+        "آپ ڈیجیٹل اریسٹ ہیں، OTP بتائیں",
+    ):
+        inds, _, _ = evaluate_rules(_base_evidence(), raw_text=script)
+        assert any(i.code == "vishing_coercion_or_impersonation" for i in inds)
+        assert any(i.code == "otp_or_credential_request" for i in inds)
+
+
+def test_opus_amr_magic_bytes_and_extracted_artifacts() -> None:
+    from app.validators import detect_magic_mime
+
+    assert detect_magic_mime(b"OggS\x00\x02\x00\x00OpusHead") == "audio/ogg"
+    assert detect_magic_mime(b"#!AMR\n\x00\x01") == "audio/amr"
+    assert detect_magic_mime(b"#!AMR-WB\n\x00\x01") == "audio/amr"
+
+    resp = build_analysis_response(
+        input_description="SMS",
+        evidence=_base_evidence(),
+        raw_text="VM-HDFCBK-S IFSC HDFC0001234 GSTIN 27ABCDE1234F1Z0 rahul@okaxis 9876543210 https://sbi.bank.in",
+        verification=VerificationResult(performed=False, status="not_requested"),
+        settings=Settings(GEMINI_API_KEY="test-only"),
+    )
+    assert resp.extracted_artifacts is not None
+    assert "HDFC0001234" in resp.extracted_artifacts.ifsc_codes
+    assert "VM-HDFCBK-S" in resp.extracted_artifacts.sms_headers
+    assert "27ABCDE1234F1Z0" in resp.extracted_artifacts.gstins
+    assert "rahul@okaxis" in resp.extracted_artifacts.upi_ids
+    assert "9876543210" in resp.extracted_artifacts.phone_numbers

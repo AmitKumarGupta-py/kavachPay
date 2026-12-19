@@ -23,7 +23,13 @@ import {
   VolumeX,
   AudioLines,
   LifeBuoy,
+  Copy,
+  ImageDown,
+  Printer,
+  Edit3,
+  Sparkles,
 } from "lucide-react";
+import { synthesizeSpeechTts } from "../api";
 import type {
   AnalysisResponse,
   IndicatorSeverity,
@@ -32,6 +38,8 @@ import type {
 } from "../types";
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import { UI_COPY, getLanguageMeta, type AppLanguage } from "../i18n";
+import { downloadAlertPosterPng } from "../utils/alertPoster";
+import { extractUpiLinks } from "../utils/upiParser";
 import {
   defangUrlsInText,
   isOfficialIndianHost,
@@ -43,8 +51,10 @@ interface ResultDashboardProps {
   result: AnalysisResponse;
   analyzedText?: string | null;
   autoSpeak?: boolean;
+  elderMode?: boolean;
   language?: AppLanguage;
   onOpenRecoveryGuide?: () => void;
+  onReanalyzeTranscript?: (editedText: string) => void;
 }
 
 const CATEGORY_STYLES: Record<
@@ -204,8 +214,10 @@ export function ResultDashboard({
   result,
   analyzedText = null,
   autoSpeak = false,
+  elderMode = false,
   language = "en",
   onOpenRecoveryGuide,
+  onReanalyzeTranscript,
 }: ResultDashboardProps) {
   const copy = UI_COPY[language];
   const rCopy = RECOVERY_COPY[language];
@@ -224,6 +236,12 @@ export function ResultDashboard({
   const [sharedCopied, setSharedCopied] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [missingVoiceWarn, setMissingVoiceWarn] = useState(false);
+  const [aiVoiceLoading, setAiVoiceLoading] = useState(false);
+  const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
+  const [aiAudioEl, setAiAudioEl] = useState<HTMLAudioElement | null>(null);
+  const [copiedChip, setCopiedChip] = useState<string | null>(null);
+  const [editingTranscript, setEditingTranscript] = useState(false);
+  const [editedTranscript, setEditedTranscript] = useState(result.transcript_excerpt ?? "");
 
   const ttsSupported =
     typeof window !== "undefined" && "speechSynthesis" in window;
@@ -234,7 +252,52 @@ export function ResultDashboard({
     if (ttsSupported) {
       window.speechSynthesis.cancel();
     }
+    if (aiAudioEl) {
+      aiAudioEl.pause();
+      aiAudioEl.currentTime = 0;
+    }
     setIsSpeaking(false);
+  };
+
+  const playAiVoiceTts = async () => {
+    stopSpeaking();
+    setAiVoiceError(null);
+    setAiVoiceLoading(true);
+    try {
+      const topReasons =
+        result.indicators.length > 0
+          ? result.indicators.slice(0, 2).map((i) => i.title).join(", ")
+          : copy.zeroIndicators;
+      const script = `${headlineText}. ${result.summary}. ${topReasons}. ${actionCalloutText}`.slice(0, 600);
+      const blob = await synthesizeSpeechTts(script, language);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      setAiAudioEl(audio);
+      audio.onplay = () => setIsSpeaking(true);
+      audio.onended = () => {
+        setIsSpeaking(false);
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        setIsSpeaking(false);
+        URL.revokeObjectURL(url);
+      };
+      await audio.play();
+    } catch (err) {
+      setAiVoiceError(err instanceof Error ? err.message : "AI voice unavailable.");
+    } finally {
+      setAiVoiceLoading(false);
+    }
+  };
+
+  const copySingleArtifact = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedChip(value);
+      setTimeout(() => setCopiedChip((prev) => (prev === value ? null : prev)), 1500);
+    } catch {
+      // Ignore clipboard error
+    }
   };
 
   const speakVerdict = () => {
@@ -277,6 +340,9 @@ export function ResultDashboard({
     setCheckedActions({});
     setSharedCopied(false);
     setMissingVoiceWarn(false);
+    setAiVoiceError(null);
+    setEditingTranscript(false);
+    setEditedTranscript(result.transcript_excerpt ?? "");
     stopSpeaking();
     if (autoSpeak && ttsSupported) {
       speakVerdict();
@@ -319,6 +385,42 @@ export function ResultDashboard({
     if (!result.transcript_excerpt || !result.transcript_excerpt.trim()) return null;
     return buildHighlightedSegments(result.transcript_excerpt, result.indicators);
   }, [result.transcript_excerpt, result.indicators]);
+
+  const upiLinksFound = useMemo(
+    () =>
+      extractUpiLinks([
+        analyzedText ?? "",
+        result.transcript_excerpt ?? "",
+        ...(result.extracted_artifacts?.urls ?? []),
+      ]),
+    [analyzedText, result.transcript_excerpt, result.extracted_artifacts]
+  );
+
+  const artifactChips = useMemo(() => {
+    const a = result.extracted_artifacts;
+    if (!a) return [];
+    const items: Array<{ label: string; value: string; copyValue: string; tone: string }> = [];
+    a.urls.forEach((u) => {
+      const defanged = defangUrlsInText(u);
+      items.push({ label: "URL", value: defanged, copyValue: defanged, tone: "bg-amber-50 border-amber-200 text-amber-900" });
+    });
+    a.upi_ids.forEach((v) =>
+      items.push({ label: "UPI", value: v, copyValue: v, tone: "bg-indigo-50 border-indigo-200 text-indigo-900" })
+    );
+    a.phone_numbers.forEach((v) =>
+      items.push({ label: "Phone", value: v, copyValue: v, tone: "bg-rose-50 border-rose-200 text-rose-900" })
+    );
+    a.gstins.forEach((v) =>
+      items.push({ label: "GSTIN", value: v, copyValue: v, tone: "bg-emerald-50 border-emerald-200 text-emerald-900" })
+    );
+    a.ifsc_codes.forEach((v) =>
+      items.push({ label: "IFSC", value: v, copyValue: v, tone: "bg-sky-50 border-sky-200 text-sky-900" })
+    );
+    a.sms_headers.forEach((v) =>
+      items.push({ label: "SMS", value: v, copyValue: v, tone: "bg-slate-100 border-slate-200 text-slate-800" })
+    );
+    return items.slice(0, 14);
+  }, [result.extracted_artifacts]);
 
   const completedActionCount = useMemo(
     () =>
@@ -547,8 +649,33 @@ export function ResultDashboard({
             )}
             <button
               type="button"
+              disabled={aiVoiceLoading}
+              onClick={() => void playAiVoiceTts()}
+              className="no-print inline-flex items-center gap-1.5 rounded-md bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white transition"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{aiVoiceLoading ? "..." : "AI Voice"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadAlertPosterPng(result, headlineText, actionCalloutText)}
+              className="no-print inline-flex items-center gap-1.5 rounded-md bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white transition"
+            >
+              <ImageDown className="h-3.5 w-3.5" />
+              <span>Poster PNG</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="no-print inline-flex items-center gap-1.5 rounded-md bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white transition"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Print / PDF</span>
+            </button>
+            <button
+              type="button"
               onClick={handleDownloadReport}
-              className="inline-flex items-center gap-1.5 rounded-md bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white transition"
+              className="no-print inline-flex items-center gap-1.5 rounded-md bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white transition"
             >
               <Download className="h-3.5 w-3.5" />
               <span>{copy.exportTxt}</span>
@@ -560,6 +687,13 @@ export function ResultDashboard({
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
+          {aiVoiceError && (
+            <div className="no-print flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+              <Info className="h-3.5 w-3.5 text-amber-700 mt-0.5 shrink-0" />
+              <span>{aiVoiceError}</span>
+            </div>
+          )}
+
           {missingVoiceWarn && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
               <Info className="h-3.5 w-3.5 text-amber-700 mt-0.5 shrink-0" />
@@ -745,7 +879,70 @@ export function ResultDashboard({
         </div>
       </section>
 
-      {/* Extracted Call Audio Transcript (from recorded/uploaded audio) */}
+      {/* UPI Payment / AutoPay Preview Card */}
+      {upiLinksFound.length > 0 && (
+        <section className="bg-white rounded-xl border-2 border-amber-300 p-4 sm:p-5 shadow-sm space-y-2.5">
+          <h3 className="text-sm font-bold text-amber-950 uppercase tracking-wider">
+            Decoded UPI Payment / Mandate Preview
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {upiLinksFound.map((upi, idx) => (
+              <div
+                key={idx}
+                className={`rounded-lg border p-3 space-y-1 text-xs ${
+                  upi.kind === "mandate" || upi.deceptive
+                    ? "border-rose-300 bg-rose-50 text-rose-950"
+                    : "border-amber-200 bg-amber-50/70 text-slate-900"
+                }`}
+              >
+                <p className="font-bold uppercase tracking-wide">
+                  {upi.kind === "mandate"
+                    ? "⚠ AutoPay Mandate (Recurring Debit)"
+                    : "⚠ Outgoing Payment Link (Never Receives Money)"}
+                </p>
+                <p className="font-mono break-all">Payee: <strong>{upi.payee}</strong></p>
+                {upi.payeeName && <p>Name: <strong>{upi.payeeName}</strong></p>}
+                {upi.amount && <p className="font-mono">Amount: <strong>₹{upi.amount}</strong></p>}
+                {upi.note && <p>Note: {upi.note}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* One-Click Copyable Extracted Artifacts Bar */}
+      {artifactChips.length > 0 && (
+        <section className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            Extracted Identifiers (Click to Copy for 1930 / Chakshu)
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {artifactChips.map((chip, idx) => {
+              const isCopied = copiedChip === chip.copyValue;
+              return (
+                <button
+                  key={`${chip.label}-${idx}`}
+                  type="button"
+                  onClick={() => void copySingleArtifact(chip.copyValue)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-mono transition ${chip.tone}`}
+                >
+                  <span className="font-sans font-bold uppercase text-[10px] opacity-75">
+                    {chip.label}:
+                  </span>
+                  <span className="max-w-[210px] truncate">{chip.value}</span>
+                  {isCopied ? (
+                    <Check className="h-3 w-3 text-emerald-700 shrink-0" />
+                  ) : (
+                    <Copy className="h-3 w-3 opacity-60 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Extracted Call Audio Transcript (editable + speaker labels) */}
       {highlightedTranscript && (
         <section className="bg-white rounded-xl border border-purple-200 p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -755,30 +952,64 @@ export function ResultDashboard({
                 {copy.transcriptHeading}
               </h3>
             </div>
-            {highlightedTranscript.matchedCount > 0 && (
-              <span className="text-xs text-slate-500">
-                {copy.clickToJump}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {highlightedTranscript.matchedCount > 0 && !editingTranscript && (
+                <span className="text-xs text-slate-500 hidden sm:inline">
+                  {copy.clickToJump}
+                </span>
+              )}
+              {onReanalyzeTranscript && (
+                <button
+                  type="button"
+                  onClick={() => setEditingTranscript((prev) => !prev)}
+                  className="no-print inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 text-xs font-semibold text-purple-800 transition"
+                >
+                  <Edit3 className="h-3 w-3" />
+                  <span>{editingTranscript ? copy.cancel : "Edit & Re-Check"}</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="rounded-lg bg-purple-50/40 border border-purple-200/80 p-3.5 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words font-mono">
-            {highlightedTranscript.segments.map((seg, idx) =>
-              seg.indicatorIdx !== null && seg.severity ? (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => jumpToIndicator(seg.indicatorIdx!)}
-                  title={`${seg.title} — ${copy.clickToJump}`}
-                  className={`inline rounded px-1 py-0.5 mx-0.5 font-semibold transition cursor-pointer ${SEVERITY_HIGHLIGHT[seg.severity]}`}
-                >
-                  {seg.text}
-                </button>
-              ) : (
-                <span key={idx}>{seg.text}</span>
-              )
-            )}
-          </div>
+          {editingTranscript && onReanalyzeTranscript ? (
+            <div className="space-y-2">
+              <textarea
+                rows={4}
+                value={editedTranscript}
+                onChange={(e) => setEditedTranscript(e.target.value)}
+                className="w-full rounded-lg border border-purple-300 bg-white p-3 text-sm font-mono text-slate-900 focus:border-purple-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={!editedTranscript.trim()}
+                onClick={() => {
+                  setEditingTranscript(false);
+                  onReanalyzeTranscript(editedTranscript);
+                }}
+                className="rounded-lg bg-purple-700 hover:bg-purple-800 disabled:bg-slate-300 px-4 py-1.5 text-xs font-bold text-white transition"
+              >
+                Re-Analyze Edited Transcript
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-lg bg-purple-50/40 border border-purple-200/80 p-3.5 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words font-mono">
+              {highlightedTranscript.segments.map((seg, idx) =>
+                seg.indicatorIdx !== null && seg.severity ? (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => jumpToIndicator(seg.indicatorIdx!)}
+                    title={`${seg.title} — ${copy.clickToJump}`}
+                    className={`inline rounded px-1 py-0.5 mx-0.5 font-semibold transition cursor-pointer ${SEVERITY_HIGHLIGHT[seg.severity]}`}
+                  >
+                    {seg.text}
+                  </button>
+                ) : (
+                  <span key={idx}>{seg.text}</span>
+                )
+              )}
+            </div>
+          )}
         </section>
       )}
 
@@ -879,9 +1110,11 @@ export function ResultDashboard({
                       {ind.title}
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    {ind.code}
-                  </span>
+                  {!elderMode && (
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {ind.code}
+                    </span>
+                  )}
                 </div>
 
                 <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-xs font-mono text-slate-800 break-words">
@@ -1103,6 +1336,7 @@ export function ResultDashboard({
         <ReportDraftCard
           draft={result.report_draft}
           analysisId={result.analysis_id}
+          hasInvoice={Boolean(result.invoice_audit)}
           language={language}
           onOpenRecoveryGuide={onOpenRecoveryGuide}
         />

@@ -26,6 +26,8 @@ import {
   Volume2,
   Square,
   AudioLines,
+  Camera,
+  Languages,
 } from "lucide-react";
 import {
   LANGUAGE_OPTIONS,
@@ -33,47 +35,14 @@ import {
   getLanguageMeta,
   type AppLanguage,
 } from "../i18n";
+import { detectInputLanguage } from "../utils/languageDetect";
+import { decodeQrFromImageFile } from "../utils/qrDecoder";
+import { extractUpiLinks } from "../utils/upiParser";
 import { defangUrlsInText } from "../utils/urlSafety";
 
 const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const DEFAULT_MAX_TEXT_CHARS = 12000;
 const MAX_RECORDING_SECONDS = 90;
-
-interface BarcodeDetectorLike {
-  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
-}
-type BarcodeDetectorCtor = new (opts?: { formats?: string[] }) => BarcodeDetectorLike;
-
-async function decodeQrFromImageFile(file: File): Promise<string[]> {
-  if (typeof window === "undefined" || !file.type.startsWith("image/")) {
-    return [];
-  }
-  const Ctor = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor })
-    .BarcodeDetector;
-  if (!Ctor || typeof createImageBitmap !== "function") {
-    return [];
-  }
-  let bitmap: ImageBitmap | null = null;
-  try {
-    bitmap = await createImageBitmap(file);
-    const detector = new Ctor({ formats: ["qr_code"] });
-    const results = await detector.detect(bitmap);
-    const seen = new Set<string>();
-    const values: string[] = [];
-    for (const item of results) {
-      const val = (item.rawValue ?? "").trim();
-      if (val && !seen.has(val)) {
-        seen.add(val);
-        values.push(val.slice(0, 1000));
-      }
-    }
-    return values.slice(0, 5);
-  } catch {
-    return [];
-  } finally {
-    bitmap?.close();
-  }
-}
 
 const ALLOWED_DOC_TYPES = new Set([
   "image/png",
@@ -92,11 +61,16 @@ const ALLOWED_AUDIO_TYPES = new Set([
   "audio/webm",
   "video/webm",
   "audio/ogg",
+  "audio/opus",
+  "audio/x-opus+ogg",
+  "audio/amr",
+  "audio/amr-wb",
+  "audio/3gpp",
   "audio/mp4",
   "audio/m4a",
   "audio/x-m4a",
 ]);
-const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|webm|ogg|m4a|mp4)$/i;
+const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|webm|ogg|opus|amr|m4a|mp4)$/i;
 
 export type InputTab = "text" | "file" | "voice";
 export type VoiceSubMode = "dictate" | "audio";
@@ -163,6 +137,8 @@ interface InputPanelProps {
   modalOpen?: boolean;
   maxTextChars?: number;
   maxUploadBytes?: number;
+  onLanguageChange?: (lang: AppLanguage) => void;
+  onOpenCameraQr?: () => void;
   onSubmitText: () => void;
   onSubmitFile: (qrPayloads?: string[]) => void;
   onSubmitAudio: () => void;
@@ -252,6 +228,8 @@ export function InputPanel({
   modalOpen = false,
   maxTextChars = DEFAULT_MAX_TEXT_CHARS,
   maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
+  onLanguageChange,
+  onOpenCameraQr,
   onSubmitText,
   onSubmitFile,
   onSubmitAudio,
@@ -286,13 +264,26 @@ export function InputPanel({
   const textContentRef = useRef(textContent);
   textContentRef.current = textContent;
 
-  // Live Audio Recording (MediaRecorder) state
+  // Live Audio Recording (MediaRecorder) + live mic volume meter state
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [speakerphonePreset, setSpeakerphonePreset] = useState(true);
+  const [micLevel, setMicLevel] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterRafRef = useRef<number | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
+
+  const detectedTextLang = useMemo(() => detectInputLanguage(textContent), [textContent]);
+  const showLangSuggestion = Boolean(
+    onLanguageChange &&
+      detectedTextLang &&
+      detectedTextLang !== language &&
+      !(language === "hinglish" && detectedTextLang === "hi")
+  );
+  const qrUpiLinks = useMemo(() => extractUpiLinks(decodedQrValues), [decodedQrValues]);
 
   const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
   const recorderSupported =
@@ -347,6 +338,10 @@ export function InputPanel({
       if (recordTimerRef.current !== null) {
         window.clearInterval(recordTimerRef.current);
       }
+      if (meterRafRef.current !== null) {
+        cancelAnimationFrame(meterRafRef.current);
+      }
+      void audioCtxRef.current?.close();
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         mediaRecorderRef.current.stop();
       }
@@ -438,6 +433,13 @@ export function InputPanel({
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
     }
+    if (meterRafRef.current !== null) {
+      cancelAnimationFrame(meterRafRef.current);
+      meterRafRef.current = null;
+    }
+    void audioCtxRef.current?.close();
+    audioCtxRef.current = null;
+    setMicLevel(0);
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
       mediaRecorderRef.current.stop();
     }
@@ -448,14 +450,43 @@ export function InputPanel({
     setClientAudioError(null);
     if (!recorderSupported) {
       setClientAudioError(
-        "Live audio recording is unavailable in this browser. You can still upload an MP3/WAV/M4A recording below."
+        "Live audio recording is unavailable in this browser. You can still upload an MP3/WAV/OPUS/M4A/AMR recording below."
       );
       return;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const audioConstraints: MediaTrackConstraints = speakerphonePreset
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+        : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
       mediaStreamRef.current = stream;
+
+      // Live volume meter via Web Audio API AnalyserNode
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          audioCtxRef.current = ctx;
+          const bins = new Uint8Array(analyser.frequencyBinCount);
+          const updateMeter = () => {
+            if (!audioCtxRef.current) return;
+            analyser.getByteFrequencyData(bins);
+            let sum = 0;
+            for (let i = 0; i < bins.length; i += 1) sum += bins[i];
+            const avg = sum / bins.length;
+            setMicLevel(Math.min(100, Math.round((avg / 140) * 100)));
+            meterRafRef.current = requestAnimationFrame(updateMeter);
+          };
+          meterRafRef.current = requestAnimationFrame(updateMeter);
+        }
+      } catch {
+        // Non-fatal if AudioContext unavailable
+      }
 
       const preferredMimes = [
         "audio/webm;codecs=opus",
@@ -815,6 +846,29 @@ export function InputPanel({
               className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 transition"
             />
 
+            {showLangSuggestion && detectedTextLang && onLanguageChange && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs text-indigo-950">
+                <span className="inline-flex items-center gap-1.5">
+                  <Languages className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
+                  <span>
+                    Detected{" "}
+                    <strong>
+                      {getLanguageMeta(detectedTextLang).nativeName} (
+                      {getLanguageMeta(detectedTextLang).englishName})
+                    </strong>{" "}
+                    script
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onLanguageChange(detectedTextLang)}
+                  className="rounded-md bg-indigo-700 hover:bg-indigo-800 px-2.5 py-1 text-[11px] font-bold text-white transition"
+                >
+                  Switch
+                </button>
+              </div>
+            )}
+
             {isDictating && interimTranscript && (
               <p className="rounded-lg bg-purple-50 border border-purple-200 px-3 py-1.5 text-xs text-purple-900 italic">
                 Listening: &ldquo;{interimTranscript}&rdquo;
@@ -959,11 +1013,33 @@ export function InputPanel({
             </div>
 
             {decodedQrValues.length > 0 && (
-              <div className="rounded-lg border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 space-y-1.5 text-xs">
+              <div className="rounded-lg border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 space-y-2 text-xs">
                 <p className="font-bold text-amber-950 flex items-center gap-1.5">
                   <Radar className="h-3.5 w-3.5 text-amber-700 shrink-0" />
                   <span>{copy.qrDetectedLabel} ({decodedQrValues.length})</span>
                 </p>
+                {qrUpiLinks.map((upi, idx) => (
+                  <div
+                    key={`upi-${idx}`}
+                    className={`rounded-lg border p-2.5 space-y-1 ${
+                      upi.kind === "mandate" || upi.deceptive
+                        ? "border-rose-300 bg-rose-50 text-rose-950"
+                        : "border-amber-200 bg-white text-slate-900"
+                    }`}
+                  >
+                    <p className="font-bold text-[11px] uppercase tracking-wider">
+                      {upi.kind === "mandate"
+                        ? "⚠ UPI AutoPay Mandate (Recurring Debit!)"
+                        : "⚠ Outgoing UPI Payment (Never Receives Money!)"}
+                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-[11px]">
+                      <span>Payee: <strong>{upi.payee}</strong></span>
+                      {upi.payeeName && <span>Name: <strong>{upi.payeeName}</strong></span>}
+                      {upi.amount && <span>Amount: <strong>₹{upi.amount}</strong></span>}
+                      {upi.note && <span>Note: {upi.note}</span>}
+                    </div>
+                  </div>
+                ))}
                 {decodedQrValues.map((qr, idx) => (
                   <p
                     key={idx}
@@ -975,9 +1051,21 @@ export function InputPanel({
               </div>
             )}
 
-            <p className="text-[11px] text-slate-500">
-              {copy.privacyUploadHint}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500">
+                {copy.privacyUploadHint}
+              </p>
+              {onOpenCameraQr && (
+                <button
+                  type="button"
+                  onClick={onOpenCameraQr}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 text-[11px] font-bold text-indigo-800 transition shrink-0"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>Scan QR with Camera</span>
+                </button>
+              )}
+            </div>
 
             {clientFileError && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
@@ -1202,33 +1290,69 @@ export function InputPanel({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
-                      {isRecordingAudio ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
                         <button
                           type="button"
-                          onClick={stopAudioRecording}
-                          className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition"
+                          disabled={isRecordingAudio}
+                          onClick={() => setSpeakerphonePreset(true)}
+                          className={`rounded-md border px-2 py-0.5 font-semibold transition ${
+                            speakerphonePreset
+                              ? "border-purple-600 bg-purple-700 text-white"
+                              : "border-purple-200 bg-white text-purple-800"
+                          }`}
                         >
-                          <Square className="h-3.5 w-3.5 fill-current" />
-                          <span>Stop ({formatDuration(recordingSeconds)})</span>
+                          Speakerphone Call
                         </button>
-                      ) : (
                         <button
                           type="button"
-                          onClick={() => void startAudioRecording()}
-                          disabled={loading}
-                          className="inline-flex items-center gap-2 rounded-lg bg-purple-700 hover:bg-purple-800 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-white transition"
+                          disabled={isRecordingAudio}
+                          onClick={() => setSpeakerphonePreset(false)}
+                          className={`rounded-md border px-2 py-0.5 font-semibold transition ${
+                            !speakerphonePreset
+                              ? "border-purple-600 bg-purple-700 text-white"
+                              : "border-purple-200 bg-white text-purple-800"
+                          }`}
                         >
-                          <Mic className="h-3.5 w-3.5" />
-                          <span>{copy.startRecording}</span>
+                          Speaking Myself
                         </button>
-                      )}
-                      {isRecordingAudio && (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700">
-                          <span className="h-2 w-2 rounded-full bg-rose-600 animate-ping" />
-                          Recording…
-                        </span>
-                      )}
+                      </div>
+
+                      <div className="flex items-center gap-2.5">
+                        {isRecordingAudio ? (
+                          <button
+                            type="button"
+                            onClick={stopAudioRecording}
+                            className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition"
+                          >
+                            <Square className="h-3.5 w-3.5 fill-current" />
+                            <span>Stop ({formatDuration(recordingSeconds)})</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void startAudioRecording()}
+                            disabled={loading}
+                            className="inline-flex items-center gap-2 rounded-lg bg-purple-700 hover:bg-purple-800 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-white transition"
+                          >
+                            <Mic className="h-3.5 w-3.5" />
+                            <span>{copy.startRecording}</span>
+                          </button>
+                        )}
+                        {isRecordingAudio && (
+                          <div className="flex-1 flex items-center gap-2 min-w-[100px]">
+                            <div className="flex-1 h-2 rounded-full bg-purple-100 overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-600 transition-all duration-75"
+                                style={{ width: `${Math.max(4, micLevel)}%` }}
+                              />
+                            </div>
+                            <span className="text-[10px] font-mono text-rose-700 shrink-0">
+                              {micLevel}%
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -1256,7 +1380,7 @@ export function InputPanel({
                     <input
                       ref={audioInputRef}
                       type="file"
-                      accept="audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/mp4,.mp3,.wav,.m4a,.webm,.ogg"
+                      accept="audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/opus,audio/amr,audio/mp4,.mp3,.wav,.m4a,.webm,.ogg,.opus,.amr"
                       className="hidden"
                       onChange={(e) =>
                         validateAndSetAudio(e.target.files?.[0] ?? null)

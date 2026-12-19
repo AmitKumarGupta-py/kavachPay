@@ -194,3 +194,20 @@ export async function analyzeFileStream(
   });
   return consumeSseResponse(response, callbacks);
 }
+
+export async function synthesizeSpeechTts(
+  text: string,
+  language: string = "en",
+  signal?: AbortSignal
+): Promise<Blob> {
+  const response = await fetch("/api/v1/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, language }),
+    signal,
+  });
+  if (!response.ok) {
+    throw new HttpApiError(response.status, await parseErrorMessage(response));
+  }
+  return await response.blob();
+}

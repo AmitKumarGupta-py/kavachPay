@@ -4,8 +4,8 @@
 [![Gemini](https://img.shields.io/badge/Powered%20by-Gemini%20(gemini--4--hydrogen)-4285F4?style=flat-square&logo=googlegemini)](https://ai.google.dev/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.12-009688?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript%20%2B%20Vite-61DAFB?style=flat-square&logo=react)](https://react.dev/)
-[![Languages](https://img.shields.io/badge/Languages-6%20Indian%20Languages-6366f1?style=flat-square)](#multilingual-support-6-indian-languages)
-[![Tests](https://img.shields.io/badge/pytest-38%20passed-16a34a?style=flat-square)](#3-run-backend-tests)
+[![Languages](https://img.shields.io/badge/Languages-14%20Indian%20Modes-6366f1?style=flat-square)](#multilingual-support-6-indian-languages)
+[![Tests](https://img.shields.io/badge/pytest-44%20passed-16a34a?style=flat-square)](#3-run-backend-tests)
 
 **KavachPay AI** is a full-stack, multilingual, voice-interactive Indian financial fraud and risk triage web application. It combines **Gemini (`gemini-4-hydrogen`)** via the official `google-genai` SDK with a **deterministic Python fraud & GSTIN/invoice arithmetic audit engine**, optional **Google Search grounding**, and a single-container React + FastAPI deployment on **Google Cloud Run**.
 
@@ -206,7 +206,7 @@ cd backend
 pip install -r requirements-dev.txt
 pytest -v
 ```
-All **38 unit and API tests** run with mocked Gemini calls (zero live API quota used).
+All **44 unit and API tests** run with mocked Gemini calls (zero live API quota used).
 
 ### 4. Production Frontend Build Check
 ```bash

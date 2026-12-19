@@ -131,7 +131,7 @@ export function SampleBar({
                   {displayLabel}
                 </p>
                 <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
-                  {sample.content}
+                  {sample.localizedContent?.[language] ?? sample.content}
                 </p>
               </div>
             </button>

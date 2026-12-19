@@ -559,3 +559,71 @@ def test_analyze_file_pdf_hidden_uri_and_js_action(client: TestClient) -> None:
     assert body["risk_category"] == "HIGH_RISK"
     assert "suspicious_pdf_action" in codes
     assert "suspicious_or_lookalike_url" in codes
+
+
+def test_tts_endpoint_redacts_pii_and_returns_wav(client: TestClient) -> None:
+    fake_wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
+    captured: dict[str, str] = {}
+
+    async def fake_synth(*, text: str, iso_lang: str, settings: Settings) -> bytes:
+        captured["text"] = text
+        captured["iso_lang"] = iso_lang
+        return fake_wav
+
+    with patch("app.main.synthesize_speech_wav", side_effect=fake_synth):
+        resp = client.post(
+            "/api/v1/tts",
+            json={"text": "Alert for 9876543210 OTP 123456 scam", "language": "hinglish"},
+        )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "audio/wav"
+    assert "no-store" in resp.headers.get("cache-control", "")
+    assert resp.content == fake_wav
+    assert "9876543210" not in captured["text"]
+    assert "123456" not in captured["text"]
+    assert captured["iso_lang"] == "hi"
+
+
+def test_opus_and_amr_audio_upload_accepted(client: TestClient) -> None:
+    fake_ev = ExtractedEvidence(
+        input_summary="WhatsApp voice note threatening arrest.",
+        vishing_coercion_detected=True,
+        transcript_excerpt="Caller: Digital arrest.\nVictim: What?",
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(fake_ev)
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        opus_resp = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("wa-note.opus", b"OggS\x00\x02\x00\x00OpusHead", "audio/opus")},
+        )
+        amr_resp = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("call.amr", b"#!AMR\n\x00\x01\x02", "audio/amr")},
+        )
+    assert opus_resp.status_code == 200
+    assert amr_resp.status_code == 200
+    assert opus_resp.json()["risk_category"] == "HIGH_RISK"
+
+
+def test_hinglish_and_detected_language_in_response(client: TestClient) -> None:
+    fake_ev = ExtractedEvidence(
+        input_summary="स्कैमर ने OTP मांगा।",
+        asks_otp_pin_password=True,
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(fake_ev)
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        resp = client.post(
+            "/api/v1/analyze/text",
+            json={"content": "आपका खाता बंद होगा तुरंत OTP बताओ", "language": "hinglish"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["language"] == "hinglish"
+    assert body["detected_language"] == "hi"
+    assert "Zyada Khatra" in body["heuristic_level_label"]

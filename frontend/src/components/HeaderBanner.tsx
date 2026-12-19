@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck, AlertTriangle, PhoneCall, Activity, Languages, LifeBuoy } from "lucide-react";
+import { ShieldCheck, AlertTriangle, PhoneCall, Activity, Languages, LifeBuoy, Sparkles, Type } from "lucide-react";
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import { LANGUAGE_OPTIONS, UI_COPY, type AppLanguage } from "../i18n";
 
@@ -12,6 +12,9 @@ interface HeaderBannerProps {
   language: AppLanguage;
   onLanguageChange: (lang: AppLanguage) => void;
   onOpenRecoveryGuide?: () => void;
+  onOpenQuickWizard?: () => void;
+  elderMode?: boolean;
+  onToggleElderMode?: () => void;
   onLimitsLoaded?: (limits: HealthLimits) => void;
 }
 
@@ -24,6 +27,9 @@ export function HeaderBanner({
   language,
   onLanguageChange,
   onOpenRecoveryGuide,
+  onOpenQuickWizard,
+  elderMode = false,
+  onToggleElderMode,
   onLimitsLoaded,
 }: HeaderBannerProps) {
   const copy = UI_COPY[language];
@@ -77,7 +83,7 @@ export function HeaderBanner({
   }, []);
 
   return (
-    <header className="relative overflow-hidden bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white border-b border-slate-800 shadow-sm">
+    <header className="no-print relative overflow-hidden bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 text-white border-b border-slate-800 shadow-sm">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl"
@@ -168,6 +174,34 @@ export function HeaderBanner({
                 ))}
               </select>
             </label>
+
+            {onToggleElderMode && (
+              <button
+                type="button"
+                onClick={onToggleElderMode}
+                aria-pressed={elderMode}
+                title="Toggle larger text & simplified family view"
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                  elderMode
+                    ? "bg-emerald-500/25 border-emerald-400/60 text-emerald-200"
+                    : "bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-200"
+                }`}
+              >
+                <Type className="h-3.5 w-3.5 shrink-0" />
+                <span>{elderMode ? "Simple: ON" : "Simple Mode"}</span>
+              </button>
+            )}
+
+            {onOpenQuickWizard && (
+              <button
+                type="button"
+                onClick={onOpenQuickWizard}
+                className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 px-3 py-1.5 text-xs font-semibold text-indigo-100 transition"
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>Quick Check</span>
+              </button>
+            )}
 
             {onOpenRecoveryGuide && (
               <button

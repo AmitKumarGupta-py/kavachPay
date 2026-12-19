@@ -30,10 +30,14 @@ class ExtractedEvidence(BaseModel):
     asks_otp_pin_password: bool = False
     asks_remote_screen_share: bool = False
     vishing_coercion_detected: bool = False
+    fake_payment_screenshot_detected: bool = False
+    bank_account_change_bec: bool = False
     transcript_excerpt: Optional[str] = None
     urls_found: list[str] = Field(default_factory=list)
     upi_ids_found: list[str] = Field(default_factory=list)
     phone_numbers_found: list[str] = Field(default_factory=list)
+    ifsc_codes_found: list[str] = Field(default_factory=list)
+    sms_sender_headers_found: list[str] = Field(default_factory=list)
     brand_impersonation_signals: list[str] = Field(default_factory=list)
     payment_beneficiary_mismatch: bool = False
     evidence_spans: list[str] = Field(default_factory=list)
@@ -48,6 +52,24 @@ class TextAnalysisRequest(BaseModel):
     content: str
     verification_requested: bool = False
     language: str = "en"
+
+
+class TtsRequest(BaseModel):
+    """Request payload for optional /api/v1/tts audio readout."""
+
+    text: str
+    language: str = "en"
+
+
+class ExtractedArtifacts(BaseModel):
+    """Merged deterministic & extracted artifacts for one-click copy/reporting."""
+
+    urls: list[str] = Field(default_factory=list)
+    upi_ids: list[str] = Field(default_factory=list)
+    phone_numbers: list[str] = Field(default_factory=list)
+    gstins: list[str] = Field(default_factory=list)
+    ifsc_codes: list[str] = Field(default_factory=list)
+    sms_headers: list[str] = Field(default_factory=list)
 
 
 class RuleIndicator(BaseModel):
@@ -113,6 +135,8 @@ class AnalysisResponse(BaseModel):
     uncertainties: list[str] = Field(default_factory=list)
     recommended_actions: list[str] = Field(default_factory=list)
     report_draft: Optional[IncidentReportDraft] = None
+    extracted_artifacts: Optional[ExtractedArtifacts] = None
+    detected_language: Optional[str] = None
     transcript_excerpt: Optional[str] = None
     agent_thinking: Optional[str] = None
     decision_trace: list[str] = Field(default_factory=list)

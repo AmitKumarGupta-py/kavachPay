@@ -85,7 +85,16 @@ const SHARED_PORTALS_EN: RecoveryPortal[] = [
   },
 ];
 
-export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
+export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = new Proxy(
+  {} as Record<AppLanguage, RecoveryCopy>,
+  {
+    get(_target, prop: string) {
+      return BASE_RECOVERY_COPY[prop as AppLanguage] ?? BASE_RECOVERY_COPY.en;
+    },
+  }
+);
+
+const BASE_RECOVERY_COPY: Partial<Record<AppLanguage, RecoveryCopy>> & { en: RecoveryCopy } = {
   en: {
     triggerLabel: "Already Scammed?",
     modalTitle: "Victim Recovery Guide (India)",

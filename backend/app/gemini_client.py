@@ -1,12 +1,15 @@
 """Official google-genai client wrapper with client reuse, retry, total timeout, and live thinking."""
 
 import asyncio
+import base64
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
+import io
 import random
 import threading
 import time
 from typing import Any
+import wave
 
 from fastapi import HTTPException, status
 from google import genai
@@ -19,7 +22,7 @@ from app.logging_config import logger
 from app.prompts import build_file_extraction_prompt, build_text_extraction_prompt
 from app.schemas import ExtractedEvidence
 
-_CLIENT_CACHE: dict[tuple[str, int], genai.Client] = {}
+_CLIENT_CACHE: dict[tuple[str, int, str], genai.Client] = {}
 _CLIENT_LOCK = threading.Lock()
 _EXECUTOR_CACHE: dict[int, ThreadPoolExecutor] = {}
 _EXECUTOR_LOCK = threading.Lock()
@@ -36,8 +39,12 @@ def get_gemini_executor(max_workers: int = 8) -> ThreadPoolExecutor:
         return pool
 
 
-def get_shared_genai_client(api_key: str, timeout_seconds: int = 45) -> genai.Client:
-    """Reuse a single genai.Client per (API key, timeout) with explicit HTTP timeout & no hidden SDK retries."""
+def get_shared_genai_client(
+    api_key: str,
+    timeout_seconds: int = 45,
+    api_version: str | None = None,
+) -> genai.Client:
+    """Reuse a single genai.Client per (API key, timeout, api_version) with no hidden SDK retries."""
     cleaned = api_key.strip()
     if not cleaned:
         raise HTTPException(
@@ -45,17 +52,112 @@ def get_shared_genai_client(api_key: str, timeout_seconds: int = 45) -> genai.Cl
             detail="GEMINI_API_KEY is not configured on the backend.",
         )
     timeout_ms = max(5000, int(timeout_seconds) * 1000)
-    cache_key = (cleaned, timeout_ms)
+    ver_key = api_version or "default"
+    cache_key = (cleaned, timeout_ms, ver_key)
     with _CLIENT_LOCK:
         client = _CLIENT_CACHE.get(cache_key)
         if client is None:
             http_options = types.HttpOptions(
                 timeout=timeout_ms,
+                api_version=api_version,
                 retry_options=types.HttpRetryOptions(attempts=1),
             )
             client = genai.Client(api_key=cleaned, http_options=http_options)
             _CLIENT_CACHE[cache_key] = client
         return client
+
+
+def _pcm_to_wav_bytes(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    """Wrap raw 16-bit little-endian mono PCM into a playable WAV container."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm_bytes)
+    return buf.getvalue()
+
+
+def _synthesize_tts_sync(settings: Settings, safe_text: str, iso_lang: str) -> bytes:
+    """Call Gemini TTS (v1beta required) and return WAV bytes."""
+    client = get_shared_genai_client(
+        settings.GEMINI_API_KEY,
+        timeout_seconds=min(settings.REQUEST_TIMEOUT_SECONDS, 25),
+        api_version="v1beta",
+    )
+    response = client.models.generate_content(
+        model=settings.GEMINI_TTS_MODEL,
+        contents=safe_text,
+        config=types.GenerateContentConfig(
+            response_modalities=["AUDIO"],
+            speech_config=types.SpeechConfig(
+                language_code=iso_lang,
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                        voice_name="Kore"
+                    )
+                ),
+            ),
+        ),
+    )
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        raise ValueError("TTS returned no audio candidates.")
+    parts = getattr(getattr(candidates[0], "content", None), "parts", None) or []
+    for part in parts:
+        inline = getattr(part, "inline_data", None)
+        if inline is None or not getattr(inline, "data", None):
+            continue
+        raw_data = inline.data
+        audio_bytes = base64.b64decode(raw_data) if isinstance(raw_data, str) else bytes(raw_data)
+        mime = (getattr(inline, "mime_type", None) or "audio/wav").lower()
+        if mime.startswith("audio/l16") or mime.startswith("audio/pcm"):
+            return _pcm_to_wav_bytes(audio_bytes)
+        return audio_bytes
+    raise ValueError("TTS response contained no inline audio data.")
+
+
+async def synthesize_speech_wav(
+    *,
+    text: str,
+    iso_lang: str,
+    settings: Settings,
+) -> bytes:
+    """Generate natural AI voice WAV audio via Gemini TTS (strictly opt-in)."""
+    if not settings.GEMINI_API_KEY.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GEMINI_API_KEY is not configured on the backend.",
+        )
+    if not settings.GEMINI_TTS_MODEL.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Server TTS model is not configured.",
+        )
+    loop = asyncio.get_running_loop()
+    executor = get_gemini_executor(settings.GEMINI_MAX_CONCURRENCY)
+    try:
+        return await asyncio.wait_for(
+            loop.run_in_executor(executor, _synthesize_tts_sync, settings, text, iso_lang),
+            timeout=min(settings.REQUEST_TIMEOUT_SECONDS, 25),
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Voice synthesis timed out. Please try again.",
+        )
+    except genai_errors.APIError as exc:
+        logger.warning(f"Gemini TTS APIError (status={getattr(exc, 'code', None)})")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Natural AI voice service is temporarily unavailable.",
+        )
+    except Exception as exc:
+        logger.warning(f"Gemini TTS failed: {type(exc).__name__}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Natural AI voice service could not synthesize audio.",
+        )
 
 
 def is_quota_exhausted_error(exc: genai_errors.APIError) -> bool:

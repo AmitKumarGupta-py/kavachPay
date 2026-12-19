@@ -13,8 +13,9 @@ All API endpoints are served from the same HTTPS origin as the frontend (`https:
 | `GET` | `/health/ready` | `application/json` | Readiness probe (`503` when `GEMINI_API_KEY` is missing) |
 | `POST` | `/api/v1/analyze/text` | `application/json` | Analyze text/SMS/URL/UPI/invoice/transcript and return JSON |
 | `POST` | `/api/v1/analyze/text/stream` | `application/json` | Same as above, streaming live Gemini thinking via SSE (`text/event-stream`) |
-| `POST` | `/api/v1/analyze/file` | `multipart/form-data` | Analyze screenshot, PDF invoice, or call audio recording and return JSON |
+| `POST` | `/api/v1/analyze/file` | `multipart/form-data` | Analyze screenshot, PDF invoice, or call/WhatsApp audio recording and return JSON |
 | `POST` | `/api/v1/analyze/file/stream` | `multipart/form-data` | Same as above, streaming live Gemini thinking via SSE (`text/event-stream`) |
+| `POST` | `/api/v1/tts` | `application/json` | Opt-in natural AI voice readout (`audio/wav`, PII-redacted, max `600` chars) via Gemini TTS (`v1beta`) |
 
 ---
 
@@ -24,7 +25,7 @@ Unsupported or omitted values safely normalize to `"en"`.
 
 | Code | Language | Voice Locale |
 | :--- | :--- | :--- |
-| `en` | English (default) | `en-IN` |
+| `en`, `hinglish`, `hi`, `mr`, `ta`, `te`, `bn`, `gu`, `kn`, `ml`, `pa`, `or`, `as`, `ur` (RTL) | 14 supported language modes (`en` default) |
 | `hi` | Hindi (`हिन्दी`) | `hi-IN` |
 | `mr` | Marathi (`मराठी`) | `mr-IN` |
 | `ta` | Tamil (`தமிழ்`) | `ta-IN` |
@@ -39,7 +40,7 @@ Unsupported or omitted values safely normalize to `"en"`.
 | :--- | :--- | :--- |
 | Images | PNG, JPEG, WEBP | `image/png`, `image/jpeg`, `image/webp` |
 | Documents | PDF | `application/pdf` |
-| Call Audio / Voice | MP3, WAV, WEBM, OGG, M4A/MP4 | `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/webm`, `video/webm`, `audio/ogg`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `video/mp4` |
+| Call Audio / Voice | MP3, WAV, WEBM, OGG, OPUS, AMR, M4A/MP4 | `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/webm`, `video/webm`, `audio/ogg`, `audio/opus`, `audio/x-opus+ogg`, `audio/amr`, `audio/amr-wb`, `audio/3gpp`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `video/mp4` |
 
 `application/octet-stream` is accepted **only** when leading magic bytes match one of the supported formats above.
 

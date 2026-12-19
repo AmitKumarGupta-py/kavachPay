@@ -19,6 +19,8 @@ ALLOWED_MIME_TYPES: frozenset[str] = frozenset(
         "audio/wav",
         "audio/webm",
         "audio/ogg",
+        "audio/opus",
+        "audio/amr",
         "audio/mp4",
     }
 )
@@ -28,6 +30,10 @@ MIME_ALIASES: dict[str, str] = {
     "audio/wave": "audio/wav",
     "audio/x-m4a": "audio/mp4",
     "audio/m4a": "audio/mp4",
+    "audio/x-opus+ogg": "audio/ogg",
+    "audio/opus": "audio/ogg",
+    "audio/amr-wb": "audio/amr",
+    "audio/3gpp": "audio/amr",
     "video/mp4": "audio/mp4",
     "video/webm": "audio/webm",
 }
@@ -47,7 +53,7 @@ _REJECTED_FTYP_BRANDS: frozenset[bytes] = frozenset(
 )
 
 _SUPPORTED_TYPES_MSG = (
-    "Unsupported file type. Allowed types: PNG, JPEG, WEBP, PDF, or audio recordings (MP3, WAV, WEBM, OGG, M4A)."
+    "Unsupported file type. Allowed types: PNG, JPEG, WEBP, PDF, or audio recordings (MP3, WAV, WEBM, OGG, OPUS, M4A, AMR)."
 )
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
@@ -126,6 +132,8 @@ def detect_magic_mime(data: bytes) -> str | None:
         return "audio/webm"
     if data.startswith(b"OggS"):
         return "audio/ogg"
+    if data.startswith((b"#!AMR\n", b"#!AMR-WB\n")):
+        return "audio/amr"
     if len(data) >= 12 and data[4:8] == b"ftyp":
         major_brand = data[8:12]
         if major_brand in _REJECTED_FTYP_BRANDS:

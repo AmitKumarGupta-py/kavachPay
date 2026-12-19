@@ -20,6 +20,8 @@ class Settings(BaseSettings):
 
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_TTS_MODEL: str = "gemini-3.8-flash-lite-tts"
+    TTS_MAX_CHARS: int = 600
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
     MAX_TEXT_CHARS: int = 12000
     MAX_AUDIO_DURATION_SECONDS: int = 300

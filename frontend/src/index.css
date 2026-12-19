@@ -60,3 +60,29 @@
 .thin-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.55);
 }
+
+/* Elder / Simple Mode: larger, easier-to-read text and higher contrast */
+.elder-mode {
+  font-size: 1.09rem;
+}
+
+.elder-mode button,
+.elder-mode a {
+  min-height: 40px;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  section {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

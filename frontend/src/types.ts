@@ -40,10 +40,20 @@ export interface IncidentReportDraft {
   body: string;
 }
 
+export interface ExtractedArtifacts {
+  urls: string[];
+  upi_ids: string[];
+  phone_numbers: string[];
+  gstins: string[];
+  ifsc_codes: string[];
+  sms_headers: string[];
+}
+
 export interface AnalysisResponse {
   analysis_id: string;
   status: "completed" | "partial_fallback";
   language?: string;
+  detected_language?: string | null;
   risk_category: RiskCategory;
   heuristic_level_label: string;
   summary: string;
@@ -54,6 +64,7 @@ export interface AnalysisResponse {
   uncertainties: string[];
   recommended_actions: string[];
   report_draft: IncidentReportDraft | null;
+  extracted_artifacts?: ExtractedArtifacts | null;
   transcript_excerpt?: string | null;
   agent_thinking: string | null;
   decision_trace: string[];
@@ -66,4 +77,5 @@ export interface SampleScenario {
   badge: string;
   verificationRecommended: boolean;
   content: string;
+  localizedContent?: Partial<Record<string, string>>;
 }

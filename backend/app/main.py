@@ -9,23 +9,30 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.decision_builder import build_analysis_response
-from app.gemini_client import GeminiExtractionService
+from app.gemini_client import GeminiExtractionService, synthesize_speech_wav
 from app.grounding import verify_with_grounding
 from app.i18n import (
+    SUPPORTED_LANGUAGES,
     get_fallback_summary,
     get_fallback_uncertainty,
     get_fallback_verification_summary,
     normalize_language,
 )
 from app.logging_config import logger
-from app.normalizer import normalize_text
+from app.normalizer import normalize_text, redact_pii
 from app.rules_engine import build_fallback_evidence
-from app.schemas import AnalysisResponse, ExtractedEvidence, TextAnalysisRequest, VerificationResult
+from app.schemas import (
+    AnalysisResponse,
+    ExtractedEvidence,
+    TextAnalysisRequest,
+    TtsRequest,
+    VerificationResult,
+)
 from app.validators import inspect_pdf_security, validate_text_input, validate_uploaded_file
 
 app = FastAPI(
@@ -167,6 +174,9 @@ async def health_check(settings: Settings = Depends(get_settings)) -> dict[str, 
         "status": "ok",
         "model": settings.GEMINI_MODEL,
         "api_key_configured": bool(settings.GEMINI_API_KEY.strip()),
+        "tts_available": bool(
+            settings.GEMINI_API_KEY.strip() and settings.GEMINI_TTS_MODEL.strip()
+        ),
         "max_text_chars": settings.MAX_TEXT_CHARS,
         "max_upload_bytes": settings.MAX_UPLOAD_BYTES,
         "max_audio_duration_seconds": settings.MAX_AUDIO_DURATION_SECONDS,
@@ -569,6 +579,40 @@ async def analyze_file_stream(
             "Cache-Control": "no-store, no-cache",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@app.post("/api/v1/tts")
+async def synthesize_tts(
+    request: Request,
+    payload: TtsRequest,
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Opt-in natural Indian-language AI voice synthesis (PII-redacted before sending to TTS)."""
+    _check_rate_limit(
+        request,
+        settings,
+        scope="tts",
+        custom_limit=settings.UPLOAD_RATE_LIMIT_PER_MINUTE,
+    )
+    lang = normalize_language(payload.language)
+    cleaned = redact_pii(normalize_text(payload.text))
+    if not cleaned:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Text for speech synthesis must not be empty.",
+        )
+    bounded = cleaned[: settings.TTS_MAX_CHARS]
+    iso_lang = SUPPORTED_LANGUAGES[lang].get("iso639", "en")
+    wav_bytes = await synthesize_speech_wav(
+        text=bounded,
+        iso_lang=iso_lang,
+        settings=settings,
+    )
+    return Response(
+        content=wav_bytes,
+        media_type="audio/wav",
+        headers={"Cache-Control": "no-store, no-cache"},
     )
 
 

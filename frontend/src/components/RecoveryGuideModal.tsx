@@ -7,11 +7,16 @@ import {
   ExternalLink,
   Landmark,
   PhoneCall,
+  Search,
   ShieldAlert,
+  Smartphone,
   Square,
   X,
 } from "lucide-react";
-import { OFFICIAL_BANK_HELPLINES } from "../data/bankHelplines";
+import {
+  OFFICIAL_BANK_HELPLINES,
+  OFFICIAL_UPI_DISPUTE_LINKS,
+} from "../data/bankHelplines";
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import type { AppLanguage } from "../i18n";
 
@@ -59,6 +64,7 @@ export function RecoveryGuideModal({
   const [checked, setChecked] = useState<Record<number, boolean>>(() =>
     loadChecklistState()
   );
+  const [bankQuery, setBankQuery] = useState("");
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -112,6 +118,9 @@ export function RecoveryGuideModal({
   const readyCount = copy.checklistItems.reduce(
     (acc, _, i) => acc + (checked[i] ? 1 : 0),
     0
+  );
+  const filteredBanks = OFFICIAL_BANK_HELPLINES.filter((entry) =>
+    entry.bank.toLowerCase().includes(bankQuery.trim().toLowerCase())
   );
 
   return (
@@ -223,17 +232,29 @@ export function RecoveryGuideModal({
 
           {/* Official Bank Fraud Helplines Directory */}
           <section className="space-y-2.5">
-            <div className="flex items-center gap-2 text-slate-900">
-              <Building2 className="h-4 w-4 text-indigo-700 shrink-0" />
-              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
-                {copy.bankHelplinesTitle}
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-slate-900">
+                <Building2 className="h-4 w-4 text-indigo-700 shrink-0" />
+                <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+                  {copy.bankHelplinesTitle} ({OFFICIAL_BANK_HELPLINES.length})
+                </h3>
+              </div>
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={bankQuery}
+                  onChange={(e) => setBankQuery(e.target.value)}
+                  placeholder="Search bank..."
+                  className="rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none w-44 sm:w-52"
+                />
+              </div>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
               {copy.bankHelplinesNote}
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {OFFICIAL_BANK_HELPLINES.map((entry) => (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto thin-scrollbar pr-1">
+              {filteredBanks.map((entry) => (
                 <div
                   key={entry.bank}
                   className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5"
@@ -271,6 +292,42 @@ export function RecoveryGuideModal({
                   </div>
                 </div>
               ))}
+              {filteredBanks.length === 0 && (
+                <p className="text-xs text-slate-500 col-span-full py-2">
+                  No matching bank found — check the back of your debit/credit card or call 1930.
+                </p>
+              )}
+            </div>
+
+            <div className="pt-2 space-y-2">
+              <div className="flex items-center gap-2 text-slate-900">
+                <Smartphone className="h-4 w-4 text-purple-700 shrink-0" />
+                <h4 className="text-xs font-bold uppercase tracking-wider">
+                  UPI App Dispute &amp; NPCI DigiSaathi
+                </h4>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {OFFICIAL_UPI_DISPUTE_LINKS.map((item) => (
+                  <a
+                    key={item.url}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg border border-purple-200/80 bg-purple-50/40 hover:bg-purple-50 p-2.5 text-xs transition flex flex-col gap-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-purple-950">{item.app}</span>
+                      <ExternalLink className="h-3 w-3 text-purple-700 shrink-0" />
+                    </div>
+                    {item.helpline && (
+                      <span className="font-mono text-[11px] font-semibold text-rose-700">
+                        {item.helpline}
+                      </span>
+                    )}
+                    <span className="text-[11px] text-slate-600">{item.note}</span>
+                  </a>
+                ))}
+              </div>
             </div>
           </section>
 

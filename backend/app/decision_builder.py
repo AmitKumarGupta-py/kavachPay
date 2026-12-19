@@ -14,9 +14,14 @@ from app.i18n import (
     localize_safe_signals,
     normalize_language,
 )
-from app.rules_engine import evaluate_rules, extract_deterministic_artifacts
+from app.rules_engine import (
+    detect_script_language,
+    evaluate_rules,
+    extract_all_artifacts,
+)
 from app.schemas import (
     AnalysisResponse,
+    ExtractedArtifacts,
     ExtractedEvidence,
     IncidentReportDraft,
     RuleIndicator,
@@ -186,10 +191,21 @@ def build_analysis_response(
         raw_indicators, evidence
     )
     codes = {ind.code for ind in raw_indicators}
-    merged_urls, merged_upis, merged_phones = extract_deterministic_artifacts(
-        evidence,
-        raw_text,
-        extra_urls=extra_url_list,
+    merged_urls, merged_upis, merged_phones, merged_gstins, merged_ifscs, merged_sms_headers = (
+        extract_all_artifacts(
+            evidence,
+            raw_text,
+            extra_urls=extra_url_list,
+        )
+    )
+    detected_lang = detect_script_language(raw_text)
+    extracted_artifacts = ExtractedArtifacts(
+        urls=merged_urls,
+        upi_ids=merged_upis,
+        phone_numbers=merged_phones,
+        gstins=merged_gstins,
+        ifsc_codes=merged_ifscs,
+        sms_headers=merged_sms_headers,
     )
     raw_recommended_actions = build_recommended_actions(risk_category, raw_indicators)
     raw_report_draft = build_report_draft(
@@ -301,6 +317,8 @@ def build_analysis_response(
         uncertainties=evidence.uncertainties,
         recommended_actions=recommended_actions,
         report_draft=report_draft,
+        extracted_artifacts=extracted_artifacts,
+        detected_language=detected_lang,
         transcript_excerpt=evidence.transcript_excerpt,
         agent_thinking=agent_thinking,
         decision_trace=decision_trace,

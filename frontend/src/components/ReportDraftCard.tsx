@@ -8,6 +8,8 @@ import {
   ChevronUp,
   LifeBuoy,
   Lock,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import { UI_COPY, type AppLanguage } from "../i18n";
@@ -17,9 +19,19 @@ import { defangUrlsInText } from "../utils/urlSafety";
 interface ReportDraftCardProps {
   draft: IncidentReportDraft;
   analysisId: string;
+  hasInvoice?: boolean;
   language?: AppLanguage;
   onOpenRecoveryGuide?: () => void;
 }
+
+interface TransactionRow {
+  utr: string;
+  amount: string;
+  txDate: string;
+  bankApp: string;
+}
+
+const EMPTY_ROW: TransactionRow = { utr: "", amount: "", txDate: "", bankApp: "" };
 
 function normalizeAmountInput(raw: string): string {
   return raw
@@ -31,6 +43,7 @@ function normalizeAmountInput(raw: string): string {
 export function ReportDraftCard({
   draft,
   analysisId,
+  hasInvoice = false,
   language = "en",
   onOpenRecoveryGuide,
 }: ReportDraftCardProps) {
@@ -41,39 +54,52 @@ export function ReportDraftCard({
   const [copyError, setCopyError] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [defangLinks, setDefangLinks] = useState(true);
-
-  const [utr, setUtr] = useState("");
-  const [amount, setAmount] = useState("");
-  const [txDate, setTxDate] = useState("");
-  const [bankApp, setBankApp] = useState("");
+  const [rows, setRows] = useState<TransactionRow[]>([{ ...EMPTY_ROW }]);
 
   useEffect(() => {
     setCopied(false);
     setCopyError(false);
-    setUtr("");
-    setAmount("");
-    setTxDate("");
-    setBankApp("");
+    setRows([{ ...EMPTY_ROW }]);
     setBuilderOpen(false);
   }, [analysisId]);
 
-  const cleanUtr = utr.trim();
-  const cleanAmount = normalizeAmountInput(amount);
-  const utrLooksNonStandard =
-    cleanUtr.length > 0 && !/^\d{12}$/.test(cleanUtr.replace(/\s+/g, ""));
+  const updateRow = (idx: number, field: keyof TransactionRow, value: string) => {
+    setRows((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
+    );
+  };
 
-  const extraLines: string[] = [];
-  if (cleanUtr) extraLines.push(`${rCopy.draftFieldLabels.utr}: ${cleanUtr}`);
-  if (cleanAmount) extraLines.push(`${rCopy.draftFieldLabels.amount}: ₹${cleanAmount}`);
-  if (txDate.trim()) extraLines.push(`${rCopy.draftFieldLabels.date}: ${txDate.trim()}`);
-  if (bankApp.trim()) extraLines.push(`${rCopy.draftFieldLabels.bank}: ${bankApp.trim()}`);
+  const filledBlocks: string[] = [];
+  let totalLost = 0;
+  let hasNumericAmount = false;
+
+  rows.forEach((row, idx) => {
+    const cleanUtr = row.utr.trim();
+    const cleanAmount = normalizeAmountInput(row.amount);
+    const numAmt = Number(cleanAmount.replace(/,/g, ""));
+    if (cleanAmount && Number.isFinite(numAmt) && numAmt > 0) {
+      totalLost += numAmt;
+      hasNumericAmount = true;
+    }
+    const parts: string[] = [];
+    if (cleanUtr) parts.push(`${rCopy.draftFieldLabels.utr}: ${cleanUtr}`);
+    if (cleanAmount) parts.push(`${rCopy.draftFieldLabels.amount}: ₹${cleanAmount}`);
+    if (row.txDate.trim()) parts.push(`${rCopy.draftFieldLabels.date}: ${row.txDate.trim()}`);
+    if (row.bankApp.trim()) parts.push(`${rCopy.draftFieldLabels.bank}: ${row.bankApp.trim()}`);
+    if (parts.length > 0) {
+      const prefix = rows.length > 1 ? `Transaction #${idx + 1}: ` : "- ";
+      filledBlocks.push(`${prefix}${parts.join(" | ")}`);
+    }
+  });
+
+  if (filledBlocks.length > 1 && hasNumericAmount) {
+    filledBlocks.push(`Total Reported Loss: ₹${totalLost.toLocaleString("en-IN")}`);
+  }
 
   const baseBody = defangLinks ? defangUrlsInText(draft.body) : draft.body;
   const composedBody =
-    extraLines.length > 0
-      ? `${baseBody}\n\n${rCopy.draftSectionHeader}:\n${extraLines
-          .map((l) => `- ${l}`)
-          .join("\n")}`
+    filledBlocks.length > 0
+      ? `${baseBody}\n\n${rCopy.draftSectionHeader}:\n${filledBlocks.join("\n")}`
       : baseBody;
 
   const fullText = `Helpline: ${draft.helpline}\n${copy.subjectLabel} ${draft.subject}\n\n${composedBody}`;
@@ -137,8 +163,8 @@ export function ReportDraftCard({
           </p>
         )}
 
-        {/* Collapsible Victim Transaction Details Builder (local-only, never uploaded) */}
-        <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 overflow-hidden">
+        {/* Collapsible Multi-Transaction Victim Details Builder (local-only, never uploaded) */}
+        <div className="no-print rounded-xl border border-indigo-200/80 bg-indigo-50/40 overflow-hidden">
           <button
             type="button"
             onClick={() => setBuilderOpen((prev) => !prev)}
@@ -147,9 +173,9 @@ export function ReportDraftCard({
           >
             <span className="flex items-center gap-1.5">
               <span>{rCopy.builderToggle}</span>
-              {extraLines.length > 0 && (
+              {filledBlocks.length > 0 && (
                 <span className="rounded-full bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-bold">
-                  +{extraLines.length}
+                  {rows.length} tx
                 </span>
               )}
             </span>
@@ -162,87 +188,123 @@ export function ReportDraftCard({
 
           {builderOpen && (
             <div className="border-t border-indigo-200/70 bg-white p-3.5 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    {rCopy.utrLabel}
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={32}
-                    value={utr}
-                    onChange={(e) => setUtr(e.target.value)}
-                    placeholder="e.g., 435412980123"
-                    className={`w-full rounded-lg border px-3 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:ring-1 ${
-                      utrLooksNonStandard
-                        ? "border-amber-400 focus:border-amber-500 focus:ring-amber-500"
-                        : "border-slate-300 focus:border-indigo-600 focus:ring-indigo-600"
-                    }`}
-                  />
-                  {utrLooksNonStandard && (
-                    <span className="block text-[10px] text-amber-700 font-medium">
-                      {copy.utrHint}
-                    </span>
-                  )}
-                </label>
+              {rows.map((row, idx) => {
+                const cleanUtr = row.utr.trim();
+                const utrWarn =
+                  cleanUtr.length > 0 && !/^\d{12}$/.test(cleanUtr.replace(/\s+/g, ""));
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-slate-700">
+                        Transaction #{idx + 1}
+                      </span>
+                      {rows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRows((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-800"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span>{copy.removeLabel}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          {rCopy.utrLabel}
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={32}
+                          value={row.utr}
+                          onChange={(e) => updateRow(idx, "utr", e.target.value)}
+                          placeholder="e.g., 435412980123"
+                          className={`w-full rounded-lg border bg-white px-3 py-1.5 text-xs font-mono text-slate-900 focus:outline-none focus:ring-1 ${
+                            utrWarn
+                              ? "border-amber-400 focus:border-amber-500 focus:ring-amber-500"
+                              : "border-slate-300 focus:border-indigo-600 focus:ring-indigo-600"
+                          }`}
+                        />
+                        {utrWarn && (
+                          <span className="block text-[10px] text-amber-700 font-medium">
+                            {copy.utrHint}
+                          </span>
+                        )}
+                      </label>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    {rCopy.amountLabel}
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={24}
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="e.g., 12,000"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                  />
-                </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          {rCopy.amountLabel}
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={24}
+                          value={row.amount}
+                          onChange={(e) => updateRow(idx, "amount", e.target.value)}
+                          placeholder="e.g., 12,000"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
+                        />
+                      </label>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    {rCopy.dateLabel}
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={txDate}
-                    onChange={(e) => setTxDate(e.target.value)}
-                    placeholder="e.g., 19-Dec-2026 02:45 PM"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                  />
-                </label>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          {rCopy.dateLabel}
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={row.txDate}
+                          onChange={(e) => updateRow(idx, "txDate", e.target.value)}
+                          placeholder="e.g., 19-Dec-2026 02:45 PM"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
+                        />
+                      </label>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-600">
-                    {rCopy.bankLabel}
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={bankApp}
-                    onChange={(e) => setBankApp(e.target.value)}
-                    placeholder="e.g., SBI / PhonePe"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
-                  />
-                </label>
-              </div>
+                      <label className="block space-y-1">
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          {rCopy.bankLabel}
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={60}
+                          value={row.bankApp}
+                          onChange={(e) => updateRow(idx, "bankApp", e.target.value)}
+                          placeholder="e.g., SBI / PhonePe"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <Lock className="h-3 w-3 text-emerald-600 shrink-0" />
-                  <span>{rCopy.privacyNote}</span>
-                </p>
-                {extraLines.length > 0 && (
+                <div className="flex items-center gap-3">
+                  {rows.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => setRows((prev) => [...prev, { ...EMPTY_ROW }])}
+                      className="inline-flex items-center gap-1 rounded-md border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 transition"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>Add another transaction</span>
+                    </button>
+                  )}
+                  <p className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
+                    <Lock className="h-3 w-3 text-emerald-600 shrink-0" />
+                    <span>{rCopy.privacyNote}</span>
+                  </p>
+                </div>
+                {filledBlocks.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setUtr("");
-                      setAmount("");
-                      setTxDate("");
-                      setBankApp("");
-                    }}
+                    onClick={() => setRows([{ ...EMPTY_ROW }])}
                     className="text-[11px] font-semibold text-rose-700 hover:underline"
                   >
                     {copy.clearDetails}
@@ -309,6 +371,17 @@ export function ReportDraftCard({
             <span>{rCopy.rbiLinkLabel}</span>
             <ExternalLink className="h-3 w-3 text-slate-500" />
           </a>
+          {hasInvoice && (
+            <a
+              href="https://services.gst.gov.in/services/searchtp"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 font-medium text-indigo-900 transition"
+            >
+              <span>Verify GSTIN (gst.gov.in)</span>
+              <ExternalLink className="h-3 w-3 text-indigo-600" />
+            </a>
+          )}
           {onOpenRecoveryGuide && (
             <button
               type="button"

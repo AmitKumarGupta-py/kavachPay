@@ -200,14 +200,24 @@ _PIN_TO_RECEIVE_REGEX = re.compile(
     r"|(?:upi\s*)?pin\s+dalo\s+(?:paise|paisa|amount|refund)\s+(?:mil|aa|credit)"
     r"|pais[ae]\s+(?:lene|receive|paane)\s+ke\s+liye\s+(?:upi\s*)?pin"
     r"|qr\s*(?:code)?\s*scan\s*karo\s+(?:pais[ae]|amount|refund)\s+(?:ke\s+liye|mil)"
+    # Romanized regional (Tanglish / Tenglish / Manglish / Benglish)
+    r"|(?:panam|money)\s+vaanga\s+(?:upi\s*)?pin"
+    r"|dabbulu\s+teesukovadaniki\s+(?:upi\s*)?pin"
+    r"|taka\s+(?:pete|pabar\s+jonno)\s+(?:upi\s*)?pin"
+    r"|paise\s+milavnya\s*sathi\s+(?:upi\s*)?pin"
+    # Devanagari (Hindi / Marathi)
     r"|(?:पैसे|रुपये|रिफंड)\s+(?:लेने|पाने|मिलने|मिळवण्यासाठी).{0,25}(?:यूपीआई\s*पिन|UPI\s*PIN|पिन|QR)"
     r"|(?:यूपीआई\s*पिन|पिन)\s+(?:डालो|डालें|टाका).{0,20}(?:पैसे|रिफंड|मिल)"
-    # Tamil
+    # Tamil / Telugu / Bengali / Assamese / Gujarati / Kannada / Malayalam / Punjabi / Odia / Urdu
     r"|பணம்\s+பெற.{0,25}(?:UPI\s*PIN|பின்|QR)"
-    # Telugu
     r"|డబ్బు\s+(?:పొందడానికి|అందుకోవడానికి).{0,25}(?:UPI\s*PIN|పిన్|QR)"
-    # Bengali
-    r"|টাকা\s+(?:পেতে|পাওয়ার\s+জন্য).{0,25}(?:UPI\s*PIN|পিন|QR)"
+    r"|টাকা\s+(?:পেতে|পাওয়ার\s+জন্য|পাবলৈ).{0,25}(?:UPI\s*PIN|পিন|QR)"
+    r"|પૈસા\s+(?:મેળવવા|લેવા).{0,25}(?:UPI\s*PIN|પિન|QR)"
+    r"|ಹಣ\s+(?:ಪಡೆಯಲು|ಸ್ವೀಕರಿಸಲು).{0,25}(?:UPI\s*PIN|ಪಿನ್|QR)"
+    r"|പണം\s+(?:ലഭിക്കാൻ|വാങ്ങാൻ).{0,25}(?:UPI\s*PIN|പിൻ|QR)"
+    r"|ਪੈਸੇ\s+(?:ਲੈਣ|ਮਿਲਣ).{0,25}(?:UPI\s*PIN|ਪਿੰਨ|QR)"
+    r"|ଟଙ୍କା\s+(?:ପାଇବା|ନେବା).{0,25}(?:UPI\s*PIN|ପିନ|QR)"
+    r"|پیسے\s+(?:لینے|حاصل\s+کرنے).{0,25}(?:UPI\s*PIN|پن|QR)"
     r")"
 )
 
@@ -225,14 +235,18 @@ _CREDENTIAL_REQUEST_REGEX = re.compile(
     r"|send\s+(?:a\s+)?screenshot\s+of\s+(?:the\s+)?otp"
     r"|forward\s+(?:the\s+)?sms"
     r"|(?:otp|cvv|atm\s*pin|mpin|netbanking\s*password)\s+(?:is\s+required|to\s+complete|for\s+verification)"
-    r"|(?:otp|cvv|upi\s*pin|mpin|password)\s+(?:batao|bhejo|do|dalo|share\s*karo)"
+    r"|(?:otp|cvv|upi\s*pin|mpin|password)\s+(?:batao|bhejo|do|dalo|share\s*karo|sollunga|anuppunga|cheppandi|pampandi|bolun|pathan|sanga|dya|aapo|heli|parayoo|dasso|kuha|bataiye)"
     r"|(?:ओटीपी|OTP|सीवीवी|पिन|पासवर्ड)\s+(?:बताओ|बताएं|भेजो|भेजें|साझा\s*करें|सांगा|द्या|टाका)"
-    # Tamil
+    # Tamil / Telugu / Bengali / Gujarati / Kannada / Malayalam / Punjabi / Odia / Urdu
     r"|(?:OTP|ஓடிபி|பின்|கடவுச்சொல்)\s*(?:சொல்லுங்கள்|அனுப்பவும்|பகிரவும்)"
-    # Telugu
     r"|(?:OTP|ఓటీపీ|పిన్|పాస్‌వర్డ్)\s*(?:చెప్పండి|పంపండి|పంచుకోండి)"
-    # Bengali
-    r"|(?:OTP|ওটিপি|পিন|পাসওয়ার্ড)\s*(?:বলুন|পাঠান|দিন|শেয়ার\s*করুন)"
+    r"|(?:OTP|ওটিপি|পিন|পাসওয়ার্ড)\s*(?:বলুন|পাঠান|দিন|শেয়ার\s*করুন|কওক)"
+    r"|(?:OTP|ઓટીપી|પિન|પાસવર્ડ)\s*(?:કહો|મોકલો|આપો|શેર\s*કરો)"
+    r"|(?:OTP|ಓಟಿಪಿ|ಪಿನ್|ಪಾಸ್‌ವರ್ಡ್)\s*(?:ಹೇಳಿ|ಕಳುಹಿಸಿ|ಹಂಚಿಕೊಳ್ಳಿ)"
+    r"|(?:OTP|ഒടിപി|പിൻ|പാസ്‌വേഡ്)\s*(?:പറയൂ|അയക്കൂ|പങ്കിടൂ)"
+    r"|(?:OTP|ਓਟੀਪੀ|ਪਿੰਨ|ਪਾਸਵਰਡ)\s*(?:ਦੱਸੋ|ਭੇਜੋ|ਸਾਂਝਾ\s*ਕਰੋ)"
+    r"|(?:OTP|ଓଟିପି|ପିନ|ପାସୱାର୍ଡ)\s*(?:କୁହନ୍ତୁ|ପଠାନ୍ତୁ|ଦିଅନ୍ତୁ)"
+    r"|(?:OTP|او\s*ٹی\s*پی|پن|پاس\s*ورڈ)\s*(?:بتائیں|بھیجیں|شیئر\s*کریں)"
     r")"
 )
 
@@ -246,6 +260,10 @@ _VISHING_COERCION_REGEX = re.compile(
     r"|(?:do\s+not|don't)\s+(?:disconnect|hang\s*up|cut\s+the\s+call|tell\s+(?:anyone|your\s+family))"
     r"|stay\s+on\s+(?:the\s+|this\s+)?(?:call|line|video\s*call|skype|whatsapp\s*call)"
     r"|(?:call|phone)\s+mat\s+kaat(?:na|o)|kisi\s+ko\s+mat\s+bata(?:na|o)"
+    # Romanized regional (Tanglish / Tenglish / Manglish / Benglish)
+    r"|call\s+cut\s+(?:karu\s+naka|pannadhe|cheyyakandi|katbe\s+na|katben\s+na)"
+    r"|konalahi\s+sangu\s+naka|yaarukkum\s+solladhe|evariki\s+cheppakandi|kauke\s+bolbe\s+na|kauke\s+bolben\s+na"
+    r"|neenga\s+digital\s+arrest|meeru\s+digital\s+arrest|tumi\s+digital\s+arrest"
     r"|(?:transfer|move|deposit|send)\s+(?:your\s+)?(?:money|funds?|balance|amount)\s+(?:to|into)\s+(?:a\s+|an\s+|the\s+)?(?:safe|verification|rbi|reserve\s+bank|court|police|secret)\s*account"
     r"|(?:press|dial)\s+[0-9]\s+(?:now\s+)?(?:to\s+)?(?:speak|talk|connect|avoid|stop).{0,40}(?:officer|trai|block|disconnect|police|customs|customer\s*care)"
     r"|(?:cbi|ed|ncb|mumbai\s+police|cyber\s+police|narcotics|customs)\s+(?:officer|department|headquarters|warrant|investigation|arrest|video\s*call)"
@@ -255,12 +273,15 @@ _VISHING_COERCION_REGEX = re.compile(
     r"|(?:फोन|कॉल)\s+मत\s+काट(?:ना|ो|ें)|किसी\s+को\s+मत\s+बता(?:ना|ओ|एं)"
     r"|(?:कॉल|फोन)\s+कट\s+करू\s+नका|कोणालाही\s+सांगू\s+नका"
     r"|(?:सेफ|सुरक्षित|वेरिफिकेशन|आरबीआई|RBI)\s*(?:अकाउंट|खाते|खात्यात).{0,20}(?:पैसे|राशि|रक्कम|ट्रांसफर|भेज|पाठव)"
-    # Tamil
     r"|டிஜிட்டல்\s*அரெஸ்ட்|அழைப்பைத்?\s*துண்டிக்க\s*வேண்டாம்|யாருக்கும்\s*சொல்ல\s*வேண்டாம்"
-    # Telugu
     r"|డిజిటల్\s*అరెస్ట్|కాల్\s*కట్\s*చేయవద్దు|ఎవరికీ\s*చెప్పవద్దు"
-    # Bengali
-    r"|ডিজিটাল\s*অ্যারেস্ট|কল\s*কাটবেন\s*না|কাউকে\s*বলবেন\s*না"
+    r"|ডিজিটাল\s*অ্যারেস্ট|কল\s*কাটবেন\s*না|কাউকে\s*বলবেন\s*না|ডিজিটেল\s*এৰেষ্ট"
+    r"|ડિજિટલ\s*અરેસ્ટ|કોલ\s*કાપશો\s*નહીં|કોઈને\s*કહેશો\s*નહીં"
+    r"|ಡಿಜಿಟಲ್\s*ಅರೆಸ್ಟ್|ಕರೆ\s*ಕಟ್\s*ಮಾಡಬೇಡಿ|ಯಾರಿಗೂ\s*ಹೇಳಬೇಡಿ"
+    r"|ഡിജിറ്റൽ\s*അറസ്റ്റ്|കോൾ\s*കട്ട്\s*ചെയ്യരുത്|ആരോടും\s*പറയരുത്"
+    r"|ਡਿਜੀਟਲ\s*ਅਰੈਸਟ|ਕਾਲ\s*ਨਾ\s*ਕੱਟੋ|ਕਿਸੇ\s*ਨੂੰ\s*ਨਾ\s*ਦੱਸੋ"
+    r"|ଡିଜିଟାଲ୍\s*ଆରେଷ୍ଟ|କଲ୍\s*କାଟନ୍ତୁ\s*ନାହିଁ|କାହାକୁ\s*କୁହନ୍ତୁ\s*ନାହିଁ"
+    r"|ڈیجیٹل\s*اریسٹ|کال\s*منقطع\s*نہ\s*کریں|کسی\s*کو\s*مت\s*بتائیں"
     r")"
 )
 
@@ -272,6 +293,34 @@ _INVESTMENT_TASK_SCAM_REGEX = re.compile(
     r"|prepaid\s+task|telegram\s+task|like\s+and\s+subscribe\s+(?:to\s+)?earn|work\s+from\s+home.{0,25}per\s+day"
     r"|pay\s+(?:security\s+)?deposit\s+(?:to\s+)?(?:withdraw|unlock)\s+(?:your\s+)?(?:profit|earnings|commission|winnings)"
     r")"
+)
+
+_BEC_ACCOUNT_CHANGE_REGEX = re.compile(
+    r"(?i)(?:"
+    r"(?:our|vendor|company)\s+(?:bank\s+)?account\s+(?:details?\s+)?(?:has|have)\s+(?:been\s+)?(?:changed|updated)"
+    r"|please\s+(?:pay|transfer|remit|send)\s+(?:to|into)\s+(?:our\s+|the\s+)?(?:new|updated|revised)\s+(?:bank\s+)?account"
+    r"|updated\s+(?:bank|beneficiary|ifsc|account)\s+details?\s+(?:for\s+this\s+invoice|below|attached)"
+    r"|do\s+not\s+use\s+(?:our\s+|the\s+)?(?:old|previous)\s+(?:bank\s+)?account"
+    r")"
+)
+
+_LURE_FILE_REGEX = re.compile(
+    r"(?i)\b[a-z0-9._-]+\.(?:pdf\.apk|scr|exe|bat|cmd|vbs|zip|rar|html|htm|vcf)\b"
+)
+
+_FAKE_PAYMENT_SCREENSHOT_REGEX = re.compile(
+    r"(?i)(?:"
+    r"paid\s+successfully.{0,40}(?:screenshot|proof)"
+    r"|payment\s+done\s+check\s+screenshot"
+    r"|fake\s+(?:phonepe|gpay|paytm)\s+screenshot"
+    r")"
+)
+
+_IFSC_EXTRACT_REGEX = re.compile(r"\b([A-Z]{4}0[A-Z0-9]{6})\b")
+_IFSC_INVALID_HINT_REGEX = re.compile(r"(?i)\bifsc\s*[:#-]?\s*([A-Z0-9]{8,14})\b")
+_SMS_DLT_HEADER_REGEX = re.compile(r"\b([A-Z]{2}-[A-Z0-9]{3,8}-(?:S|T|G|P))\b")
+_BANK_ALERT_HINT_REGEX = re.compile(
+    r"(?i)\b(?:sbi|hdfc|icici|axis|kotak|pnb|bob|canara|kyc|yono|debit\s+card|credit\s+card|netbanking|electricity\s+bill|fastag|challan|trai)\b"
 )
 
 _URGENCY_REGEX = re.compile(
@@ -289,12 +338,11 @@ _URGENCY_REGEX = re.compile(
     r"|expires?\s+in\s+\d+\s+(?:hour|hours|min|minutes)"
     r"|urgent\s*:|immediately\s+or\s+"
     r"|खाता\s+(?:बंद|ब्लॉक|फ्रीज़)|खाते\s+बंद|सिम\s+ब्लॉक|केवाईसी\s+(?:समाप्त|अधूरी|अपडेट)|बिजली\s+काट"
-    # Tamil
     r"|கணக்கு\s+(?:முடக்கப்படும்|நிறுத்தப்படும்)|KYC\s+காலாவதி"
-    # Telugu
     r"|ఖాతా\s+(?:బ్లాక్|నిలిపివేయబడుతుంది)|KYC\s+గడువు"
-    # Bengali
     r"|অ্যাকাউন্ট\s+(?:বন্ধ|ব্লক)|KYC\s+(?:বাতিল|মেয়াদ)"
+    r"|ખાતું\s+(?:બંધ|બ્લોક)|ಖಾತೆ\s+(?:ಬ್ಲಾಕ್|ಸ್ಥಗಿತ)|അക്കൗണ്ട്\s+(?:ബ്ലോക്ക്|റദ്ദാക്കും)"
+    r"|ਖਾਤਾ\s+(?:ਬੰਦ|ਬਲਾਕ)|ଆକାଉଣ୍ଟ\s+(?:ବନ୍ଦ|ବ୍ଲକ)|اکاؤنٹ\s+(?:بند|بلاک)"
     r")"
 )
 
@@ -472,12 +520,92 @@ def _extract_candidate_urls(
     return candidates
 
 
+def detect_script_language(text: str) -> str | None:
+    """Detect dominant Indian script language via Unicode code-point counts (zero network I/O)."""
+    if not text:
+        return None
+    counts: dict[str, int] = {
+        "devanagari": 0,
+        "bengali": 0,
+        "gujarati": 0,
+        "gurmukhi": 0,
+        "odia": 0,
+        "tamil": 0,
+        "telugu": 0,
+        "kannada": 0,
+        "malayalam": 0,
+        "arabic": 0,
+    }
+    for ch in text:
+        cp = ord(ch)
+        if 0x0900 <= cp <= 0x097F:
+            counts["devanagari"] += 1
+        elif 0x0980 <= cp <= 0x09FF:
+            counts["bengali"] += 1
+        elif 0x0A00 <= cp <= 0x0A7F:
+            counts["gurmukhi"] += 1
+        elif 0x0A80 <= cp <= 0x0AFF:
+            counts["gujarati"] += 1
+        elif 0x0B00 <= cp <= 0x0B7F:
+            counts["odia"] += 1
+        elif 0x0B80 <= cp <= 0x0BFF:
+            counts["tamil"] += 1
+        elif 0x0C00 <= cp <= 0x0C7F:
+            counts["telugu"] += 1
+        elif 0x0C80 <= cp <= 0x0CFF:
+            counts["kannada"] += 1
+        elif 0x0D00 <= cp <= 0x0D7F:
+            counts["malayalam"] += 1
+        elif 0x0600 <= cp <= 0x06FF:
+            counts["arabic"] += 1
+
+    best_script, best_count = max(counts.items(), key=lambda kv: kv[1])
+    if best_count < 3:
+        return None
+    if best_script == "devanagari":
+        # Marathi uses ळ / आहेत / तुमचे / नाही / नका / करण्यासाठी frequently
+        if any(tok in text for tok in ("ळ", "आहे", "आहेत", "तुमचे", "तुम्ही", "करा", "नका", "नाही")):
+            return "mr"
+        return "hi"
+    if best_script == "bengali":
+        # Assamese uses ৰ (U+09F0) or ৱ (U+09F1)
+        if "ৰ" in text or "ৱ" in text:
+            return "as"
+        return "bn"
+    mapping = {
+        "gujarati": "gu",
+        "gurmukhi": "pa",
+        "odia": "or",
+        "tamil": "ta",
+        "telugu": "te",
+        "kannada": "kn",
+        "malayalam": "ml",
+        "arabic": "ur",
+    }
+    return mapping.get(best_script)
+
+
+def is_valid_ifsc(code: str) -> bool:
+    """Validate 11-char Indian IFSC format (4 bank letters + literal '0' + 6 branch alnum)."""
+    return bool(re.fullmatch(r"[A-Z]{4}0[A-Z0-9]{6}", code.strip().upper()))
+
+
 def extract_deterministic_artifacts(
     evidence: ExtractedEvidence,
     raw_text: str,
     extra_urls: Iterable[str] = (),
 ) -> tuple[list[str], list[str], list[str]]:
     """Merge Gemini-extracted URLs, UPI handles, and phone numbers with regex matches for reporting."""
+    extended = extract_all_artifacts(evidence, raw_text, extra_urls=extra_urls)
+    return extended[0], extended[1], extended[2]
+
+
+def extract_all_artifacts(
+    evidence: ExtractedEvidence,
+    raw_text: str,
+    extra_urls: Iterable[str] = (),
+) -> tuple[list[str], list[str], list[str], list[str], list[str], list[str]]:
+    """Return (urls, upis, phones, gstins, ifsc_codes, sms_headers)."""
     unescaped = html.unescape(raw_text)
     urls = _extract_candidate_urls(evidence, raw_text, extra_urls=extra_urls)
     for link in _UPI_DEEP_LINK_REGEX.findall(unescaped):
@@ -503,7 +631,30 @@ def extract_deterministic_artifacts(
         if cleaned not in phones:
             phones.append(cleaned)
 
-    return urls, upis, phones
+    gstins: list[str] = []
+    if evidence.invoice_data and evidence.invoice_data.gstin:
+        g = evidence.invoice_data.gstin.strip().upper()
+        if g:
+            gstins.append(g)
+    for m in _GSTIN_INLINE_REGEX.findall(unescaped.upper()):
+        if m not in gstins:
+            gstins.append(m)
+
+    ifscs: list[str] = list(
+        dict.fromkeys(c.strip().upper() for c in evidence.ifsc_codes_found if c.strip())
+    )
+    for m in _IFSC_EXTRACT_REGEX.findall(unescaped.upper()):
+        if m not in ifscs:
+            ifscs.append(m)
+
+    headers: list[str] = list(
+        dict.fromkeys(h.strip().upper() for h in evidence.sms_sender_headers_found if h.strip())
+    )
+    for m in _SMS_DLT_HEADER_REGEX.findall(unescaped.upper()):
+        if m not in headers:
+            headers.append(m)
+
+    return urls, upis, phones, gstins, ifscs, headers
 
 
 def _parse_host(raw_url: str) -> str:
@@ -1039,6 +1190,132 @@ def evaluate_rules(
                 explanation=(
                     "The requested payment handle or recipient does not match the claimed business or vendor identity "
                     "(for example, a corporate invoice asking payment to a personal UPI handle or personal email)."
+                ),
+            )
+        )
+
+    # 13. Lure / double-extension file attachments (.pdf.apk, .zip, .html, .vcf, .exe)
+    apk_val = apk_match.group(0).lower() if apk_match else ""
+    lure_match = next(
+        (m for m in _LURE_FILE_REGEX.finditer(raw_text) if m.group(0).lower() != apk_val),
+        None,
+    )
+    if lure_match:
+        indicators.append(
+            RuleIndicator(
+                code="suspicious_lure_file",
+                title="Suspicious File Attachment Lure",
+                severity="medium",
+                evidence=lure_match.group(0),
+                explanation=(
+                    "Scammers distribute disguised files (`.pdf.apk`, `.zip`, `.html`, `.vcf`, `.exe`) on WhatsApp or email "
+                    "to steal banking logins or drop malware. Never open unexpected attachments."
+                ),
+            )
+        )
+
+    # 14. Vendor bank-account-change / Business Email Compromise (BEC)
+    bec_match = _BEC_ACCOUNT_CHANGE_REGEX.search(raw_text)
+    if evidence.bank_account_change_bec or bec_match:
+        quote = (
+            bec_match.group(0)
+            if bec_match
+            else _first_matching_quote(evidence.evidence_spans, "Requests payment to a changed/updated bank account")
+        )
+        indicators.append(
+            RuleIndicator(
+                code="bank_account_change_bec",
+                title="Urgent Bank Account Change Request (BEC Risk)",
+                severity="high",
+                evidence=quote,
+                explanation=(
+                    "Messages claiming a vendor has switched bank accounts are a classic Business Email Compromise scam. "
+                    "Always call the vendor on a previously saved official number before transferring funds to a new account."
+                ),
+            )
+        )
+
+    # 15. Fake payment confirmation screenshot reminder (for merchants / OLX sellers)
+    fake_shot_match = _FAKE_PAYMENT_SCREENSHOT_REGEX.search(raw_text)
+    if evidence.fake_payment_screenshot_detected or fake_shot_match:
+        quote = (
+            fake_shot_match.group(0)
+            if fake_shot_match
+            else _first_matching_quote(
+                evidence.evidence_spans, "Payment confirmation screenshot submitted as proof"
+            )
+        )
+        indicators.append(
+            RuleIndicator(
+                code="fake_payment_screenshot_warning",
+                title="Verify Payment Credit Inside Your Own App",
+                severity="medium",
+                evidence=quote,
+                explanation=(
+                    "Fake PhonePe/GPay/Paytm payment-success screenshots and spoofed credit SMS are common in India. "
+                    "Never hand over goods or issue refunds until the money appears in your own bank/UPI app statement."
+                ),
+            )
+        )
+
+    # 16. Personal 10-digit mobile number or promotional DLT header sending bank/KYC alerts
+    has_bank_alert_context = bool(_BANK_ALERT_HINT_REGEX.search(raw_text))
+    dlt_headers = _SMS_DLT_HEADER_REGEX.findall(raw_text.upper())
+    promo_header = next((h for h in dlt_headers if h.endswith("-P")), None)
+    invalid_ifsc = next(
+        (m for m in _IFSC_INVALID_HINT_REGEX.findall(raw_text.upper()) if not is_valid_ifsc(m)),
+        None,
+    )
+    if invalid_ifsc and invoice_audit is not None:
+        invoice_audit.discrepancies.append(
+            f"Invalid IFSC format '{invalid_ifsc}' (expected 11 characters: 4 letters, '0', then 6 alphanumeric chars)."
+        )
+        if not any(i.code == "invoice_gst_and_math_mismatch" for i in indicators):
+            indicators.append(
+                RuleIndicator(
+                    code="invoice_gst_and_math_mismatch",
+                    title="Invoice GSTIN or Arithmetic Discrepancy",
+                    severity="medium",
+                    evidence=f"Invalid IFSC: {invalid_ifsc}",
+                    explanation=(
+                        "The IFSC code printed on the invoice does not match the valid 11-character Indian banking format."
+                    ),
+                )
+            )
+    if promo_header and has_bank_alert_context:
+        indicators.append(
+            RuleIndicator(
+                code="personal_number_bank_alert",
+                title="Promotional SMS Header Used for Bank/KYC Alert",
+                severity="medium",
+                evidence=promo_header,
+                explanation=(
+                    "Under TRAI DLT rules, promotional headers end with `-P`, whereas official bank/service alerts end with `-S`, `-T`, or `-G`. "
+                    "Verify directly in your bank app."
+                ),
+            )
+        )
+    elif (
+        has_bank_alert_context
+        and not dlt_headers
+        and evidence.phone_numbers_found
+        and re.search(r"(?i)\b(?:kyc|account\s+(?:will\s+be\s+)?blocked|update\s+pan|disconnect)\b", raw_text)
+        and any(re.fullmatch(r"(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}", p.strip()) for p in evidence.phone_numbers_found)
+    ):
+        personal_num = next(
+            p.strip()
+            for p in evidence.phone_numbers_found
+            if re.fullmatch(r"(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}", p.strip())
+        )
+        indicators.append(
+            RuleIndicator(
+                code="personal_number_bank_alert",
+                title="Personal Mobile Number Claiming Bank/Official Alert",
+                severity="medium",
+                evidence=personal_num,
+                explanation=(
+                    "Legitimate Indian banks and utilities send automated alerts via official 6-character DLT sender headers—not "
+                    "personal 10-digit mobile numbers asking you to act urgently."
                 ),
             )
         )

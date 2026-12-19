@@ -23,16 +23,19 @@ import {
 } from "./components/InputPanel";
 import { ResultDashboard } from "./components/ResultDashboard";
 import { RecoveryGuideModal } from "./components/RecoveryGuideModal";
+import { QuickWizardModal } from "./components/QuickWizardModal";
+import { CameraQrModal } from "./components/CameraQrModal";
 import { SampleBar } from "./components/SampleBar";
 import { ThinkingPanel } from "./components/ThinkingPanel";
 import { RECOVERY_COPY } from "./data/recoveryGuide";
 import { SAMPLE_SCENARIOS } from "./data/samples";
-import { UI_COPY, LANGUAGE_OPTIONS, type AppLanguage } from "./i18n";
+import { UI_COPY, LANGUAGE_OPTIONS, getLanguageMeta, type AppLanguage } from "./i18n";
 import type { AnalysisResponse, RiskCategory, SampleScenario } from "./types";
 import { redactDigitsForHistory } from "./utils/urlSafety";
 
 const HISTORY_STORAGE_KEY = "kavachpay_session_history_v1";
 const PRIVACY_MODE_KEY = "kavachpay_privacy_mode_v1";
+const ELDER_MODE_KEY = "kavachpay_elder_mode_v1";
 const LANGUAGE_STORAGE_KEY = "kavachpay_language_v1";
 const MAX_HISTORY_ITEMS = 6;
 
@@ -141,6 +144,16 @@ export function App() {
   const [streamStage, setStreamStage] = useState<string>("reading");
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [quickWizardOpen, setQuickWizardOpen] = useState(false);
+  const [cameraQrOpen, setCameraQrOpen] = useState(false);
+  const [globalDragActive, setGlobalDragActive] = useState(false);
+  const [elderMode, setElderMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(ELDER_MODE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [privacyMode, setPrivacyMode] = useState<boolean>(() =>
     loadPrivacyMode()
   );
@@ -153,13 +166,81 @@ export function App() {
   const resultSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const meta = getLanguageMeta(language);
     document.documentElement.lang = language;
+    document.documentElement.dir = meta.dir ?? "ltr";
     try {
       localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
     } catch {
       // Ignore storage errors
     }
   }, [language]);
+
+  // Android PWA share_target prefill (never auto-runs analysis)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sharedParts = [
+        params.get("shared_title"),
+        params.get("shared_text"),
+        params.get("shared_url"),
+      ].filter((v): v is string => Boolean(v && v.trim()));
+      if (sharedParts.length > 0) {
+        setActiveTab("text");
+        setTextContent(sharedParts.join("\n").slice(0, 12000));
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    } catch {
+      // Ignore URL parsing issues
+    }
+  }, []);
+
+  // Window-wide drag-and-drop for screenshots/PDFs
+  useEffect(() => {
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+        setGlobalDragActive(true);
+      }
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) setGlobalDragActive(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      const file = e.dataTransfer?.files?.[0];
+      setGlobalDragActive(false);
+      if (!file) return;
+      e.preventDefault();
+      if (file.type.startsWith("audio/")) {
+        setActiveTab("voice");
+        setVoiceSubMode("audio");
+        setAudioFile(file);
+      } else {
+        setActiveTab("file");
+        setSelectedFile(file);
+      }
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, []);
+
+  const toggleElderMode = () => {
+    setElderMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(ELDER_MODE_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!loading) return undefined;
@@ -456,11 +537,23 @@ export function App() {
   const thinkingText = result?.agent_thinking ?? (liveThinking || null);
 
   return (
-    <div className="min-h-screen flex flex-col bg-gradient-to-b from-slate-100/80 via-slate-50 to-slate-50">
+    <div className={`min-h-screen flex flex-col bg-gradient-to-b from-slate-100/80 via-slate-50 to-slate-50 ${elderMode ? "elder-mode" : ""}`}>
+      {globalDragActive && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-indigo-950/60 backdrop-blur-xs">
+          <div className="rounded-2xl border-2 border-dashed border-emerald-400 bg-white px-8 py-6 text-center shadow-2xl">
+            <p className="text-base font-bold text-slate-900">Drop screenshot, PDF, or call audio anywhere</p>
+            <p className="text-xs text-slate-500 mt-1">Never auto-runs until you click Analyze Risk</p>
+          </div>
+        </div>
+      )}
+
       <HeaderBanner
         language={language}
         onLanguageChange={setLanguage}
         onOpenRecoveryGuide={() => setRecoveryOpen(true)}
+        onOpenQuickWizard={() => setQuickWizardOpen(true)}
+        elderMode={elderMode}
+        onToggleElderMode={toggleElderMode}
         onLimitsLoaded={setBackendLimits}
       />
 
@@ -494,9 +587,11 @@ export function App() {
           onAutoSpeakChange={setAutoSpeak}
           loading={loading}
           error={error}
-          modalOpen={recoveryOpen}
+          modalOpen={recoveryOpen || quickWizardOpen || cameraQrOpen}
           maxTextChars={backendLimits.maxTextChars}
           maxUploadBytes={backendLimits.maxUploadBytes}
+          onLanguageChange={setLanguage}
+          onOpenCameraQr={() => setCameraQrOpen(true)}
           onSubmitText={() => {
             const matchedSample = SAMPLE_SCENARIOS.find(
               (s) => s.id === activeSampleId
@@ -648,8 +743,14 @@ export function App() {
               result={result}
               analyzedText={analyzedText}
               autoSpeak={autoSpeak}
+              elderMode={elderMode}
               language={language}
               onOpenRecoveryGuide={() => setRecoveryOpen(true)}
+              onReanalyzeTranscript={(edited) => {
+                setActiveTab("text");
+                setTextContent(edited);
+                void runTextAnalysis(edited, verificationRequested);
+              }}
             />
           )}
 
@@ -725,6 +826,21 @@ export function App() {
         open={recoveryOpen}
         onClose={() => setRecoveryOpen(false)}
         language={language}
+      />
+
+      <QuickWizardModal
+        open={quickWizardOpen}
+        onClose={() => setQuickWizardOpen(false)}
+        onOpenRecoveryGuide={() => setRecoveryOpen(true)}
+      />
+
+      <CameraQrModal
+        open={cameraQrOpen}
+        onClose={() => setCameraQrOpen(false)}
+        onDetected={(payload) => {
+          setActiveTab("text");
+          setTextContent(payload.slice(0, backendLimits.maxTextChars ?? 12000));
+        }}
       />
     </div>
   );

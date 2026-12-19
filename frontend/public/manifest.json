@@ -1,0 +1,26 @@
+{
+  "name": "KavachPay AI — Scam & Fraud Shield",
+  "short_name": "KavachPay AI",
+  "description": "Multilingual Indian UPI, phishing, vishing & invoice scam triage shield with offline 1930 Recovery Guide and Bank Helplines.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "shared_title",
+      "text": "shared_text",
+      "url": "shared_url"
+    }
+  }
+}
