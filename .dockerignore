@@ -1,0 +1,27 @@
+# Dependencies & virtual environments (recursive globs required in .dockerignore)
+**/node_modules
+frontend/node_modules
+**/.venv
+backend/.venv
+
+# Build outputs & caches
+frontend/dist
+frontend/tsconfig.tsbuildinfo
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+
+# Git & docs/tests not needed in runtime image
+.git
+.gitignore
+backend/tests
+docs
+README.md
+
+# Secrets & local env files
+.env
+.env.*
+frontend/.env*
+backend/.env*
+!.env.example

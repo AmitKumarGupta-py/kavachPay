@@ -1,0 +1,455 @@
+"""FastAPI endpoint tests with mocked Gemini client for deterministic CI."""
+
+from collections.abc import Generator
+from unittest.mock import AsyncMock, patch
+
+from fastapi import HTTPException, status
+from fastapi.testclient import TestClient
+import pytest
+
+from app.config import Settings, get_settings
+from app.grounding import clear_grounding_cache
+from app.main import app, get_gemini_service
+from app.schemas import ExtractedEvidence, GroundedSource, VerificationResult
+
+
+class FakeGeminiService:
+    """Deterministic stub replacing live Gemini API calls in endpoint tests."""
+
+    def __init__(
+        self,
+        evidence: ExtractedEvidence,
+        thinking: str | None = None,
+    ) -> None:
+        self._evidence = evidence
+        self._thinking = thinking
+
+    async def extract_from_text_with_thinking(
+        self, normalized_text: str, language: str = "en"
+    ) -> tuple[ExtractedEvidence, str | None]:
+        return self._evidence, self._thinking
+
+    async def extract_from_text(
+        self, normalized_text: str, language: str = "en"
+    ) -> ExtractedEvidence:
+        return self._evidence
+
+    async def extract_from_file_with_thinking(
+        self,
+        file_bytes: bytes,
+        mime_type: str,
+        optional_context: str = "",
+        language: str = "en",
+    ) -> tuple[ExtractedEvidence, str | None]:
+        return self._evidence, self._thinking
+
+    async def extract_from_file(
+        self,
+        file_bytes: bytes,
+        mime_type: str,
+        optional_context: str = "",
+        language: str = "en",
+    ) -> ExtractedEvidence:
+        return self._evidence
+
+    async def stream_from_text(self, normalized_text: str, language: str = "en"):
+        if self._thinking:
+            for part in self._thinking.split(" | "):
+                yield ("thinking", part)
+        yield ("done", (self._evidence, self._thinking))
+
+    async def stream_from_file(
+        self,
+        file_bytes: bytes,
+        mime_type: str,
+        optional_context: str = "",
+        language: str = "en",
+    ):
+        if self._thinking:
+            yield ("thinking", self._thinking)
+        yield ("done", (self._evidence, self._thinking))
+
+
+class FailingGeminiService:
+    """Stub simulating upstream Gemini 502 error."""
+
+    async def extract_from_text_with_thinking(
+        self, normalized_text: str, language: str = "en"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Gemini API rate limit or quota exceeded (HTTP 429).",
+        )
+
+    async def stream_from_text(self, normalized_text: str, language: str = "en"):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Gemini API rate limit or quota exceeded (HTTP 429).",
+        )
+        yield  # pragma: no cover
+
+
+@pytest.fixture
+def client() -> Generator[TestClient, None, None]:
+    clear_grounding_cache()
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        GEMINI_API_KEY="unit-test-key",
+        GEMINI_MODEL="gemini-4-hydrogen",
+        RATE_LIMIT_PER_MINUTE=0,
+    )
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+
+def test_health_endpoint_and_security_headers(client: TestClient) -> None:
+    resp = client.get("/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ok"
+    assert body["model"] == "gemini-4-hydrogen"
+    assert body["api_key_configured"] is True
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    assert resp.headers["x-frame-options"] == "DENY"
+    assert resp.headers["referrer-policy"] == "no-referrer"
+    assert "microphone=(self)" in resp.headers["permissions-policy"]
+
+
+def test_missing_api_key_returns_503() -> None:
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        GEMINI_API_KEY="",
+        RATE_LIMIT_PER_MINUTE=0,
+    )
+    try:
+        with TestClient(app) as test_client:
+            resp = test_client.post(
+                "/api/v1/analyze/text",
+                json={"content": "Test message"},
+            )
+            assert resp.status_code == 503
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_partial_fallback_when_gemini_fails_on_text(client: TestClient) -> None:
+    app.dependency_overrides[get_gemini_service] = lambda: FailingGeminiService()
+    resp = client.post(
+        "/api/v1/analyze/text",
+        json={"content": "Enter your UPI PIN to receive Rs 12000 via http://sbi-fake.xyz/pay"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "partial_fallback"
+    assert data["risk_category"] == "HIGH_RISK"
+    assert any(i["code"] == "pin_to_receive_money" for i in data["indicators"])
+    assert any(i["code"] == "suspicious_or_lookalike_url" for i in data["indicators"])
+
+
+def test_analyze_text_high_risk_and_grounding(client: TestClient) -> None:
+    fake_evidence = ExtractedEvidence(
+        input_summary="Urgent SMS impersonating SBI YONO KYC expiry with a .xyz link.",
+        claimed_organization="SBI",
+        requested_action="Update PAN at external link",
+        urgency_or_threat_present=True,
+        urgency_quotes=["YONO KYC expires in 2 hours"],
+        urls_found=["http://sbi-kyc-verify88.xyz/update"],
+        brand_impersonation_signals=["SBI", "YONO"],
+        evidence_spans=["http://sbi-kyc-verify88.xyz/update"],
+        suggested_verification_query="official SBI domain sbi.co.in",
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(fake_evidence)
+
+    mocked_verification = VerificationResult(
+        performed=True,
+        status="not_independently_confirmed",
+        summary="Official SBI website is sbi.co.in; sbi-kyc-verify88.xyz is not an official SBI domain.",
+        sources=[GroundedSource(title="State Bank of India Official", url="https://sbi.co.in")],
+    )
+
+    with patch("app.main.verify_with_grounding", new=AsyncMock(return_value=mocked_verification)):
+        resp = client.post(
+            "/api/v1/analyze/text",
+            json={
+                "content": "URGENT: Dear SBI customer your YONO KYC expires in 2 hours! Update PAN now at http://sbi-kyc-verify88.xyz/update",
+                "verification_requested": True,
+            },
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["risk_category"] == "HIGH_RISK"
+    assert data["status"] == "completed"
+    assert data["verification"]["performed"] is True
+    assert data["verification"]["sources"][0]["url"] == "https://sbi.co.in"
+    assert data["report_draft"] is not None
+    assert data["report_draft"]["helpline"] == "1930 / cybercrime.gov.in"
+    assert len(data["decision_trace"]) == 5
+
+
+def test_analyze_text_rejects_empty_and_oversized(client: TestClient) -> None:
+    empty_resp = client.post("/api/v1/analyze/text", json={"content": "   \n\t  "})
+    assert empty_resp.status_code == 400
+
+    oversized_resp = client.post(
+        "/api/v1/analyze/text",
+        json={"content": "A" * 12001},
+    )
+    assert oversized_resp.status_code == 400
+
+
+def test_analyze_file_valid_png_octet_stream_and_rejections(client: TestClient) -> None:
+    fake_evidence = ExtractedEvidence(
+        input_summary="Screenshot requesting UPI PIN to receive money.",
+        asks_pin_to_receive_money=True,
+        evidence_spans=["Enter UPI PIN to receive Rs 5000"],
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(fake_evidence)
+
+    valid_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        ok_resp = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("scam.png", valid_png, "image/png")},
+            data={"verification_requested": "false", "context": "OLX chat screenshot"},
+        )
+        octet_resp = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("scam.png", valid_png, "application/octet-stream")},
+        )
+    assert ok_resp.status_code == 200
+    assert ok_resp.json()["risk_category"] == "HIGH_RISK"
+    assert octet_resp.status_code == 200
+
+    # Unsupported MIME type -> 415
+    bad_mime_resp = client.post(
+        "/api/v1/analyze/file",
+        files={"file": ("script.txt", b"hello world", "text/plain")},
+    )
+    assert bad_mime_resp.status_code == 415
+
+    # Spoofed magic bytes (claims image/png, actually text) -> 400
+    spoof_resp = client.post(
+        "/api/v1/analyze/file",
+        files={"file": ("fake.png", b"NOT_A_PNG_HEADER", "image/png")},
+    )
+    assert spoof_resp.status_code == 400
+
+    # Oversized > 5MB -> 413
+    oversized_bytes = b"\x89PNG\r\n\x1a\n" + (b"0" * (5 * 1024 * 1024 + 10))
+    big_resp = client.post(
+        "/api/v1/analyze/file",
+        files={"file": ("huge.png", oversized_bytes, "image/png")},
+    )
+    assert big_resp.status_code == 413
+
+
+def test_analyze_audio_call_recording_vishing_and_spoof_rejection(client: TestClient) -> None:
+    fake_evidence = ExtractedEvidence(
+        input_summary="Caller impersonating Mumbai Police threatening digital arrest.",
+        claimed_organization="Mumbai Police / TRAI",
+        vishing_coercion_detected=True,
+        transcript_excerpt="This is Mumbai Police cyber cell. You are under digital arrest. Do not disconnect the call and transfer funds to RBI verification account.",
+        evidence_spans=["You are under digital arrest", "Do not disconnect the call"],
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(fake_evidence)
+
+    valid_wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
+    valid_webm = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01"
+    valid_mp3 = b"ID3\x03\x00\x00\x00\x00\x00\x00"
+    valid_m4a = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00"
+
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        for fname, payload, mime in [
+            ("call.wav", valid_wav, "audio/wav"),
+            ("live.webm", valid_webm, "audio/webm"),
+            ("voicemail.mp3", valid_mp3, "audio/mpeg"),
+            ("ios_call.m4a", valid_m4a, "audio/x-m4a"),
+        ]:
+            resp = client.post(
+                "/api/v1/analyze/file",
+                files={"file": (fname, payload, mime)},
+                data={"verification_requested": "false", "context": "Unknown caller on phone"},
+            )
+            assert resp.status_code == 200, f"Failed for {fname}: {resp.text}"
+            body = resp.json()
+            assert body["risk_category"] == "HIGH_RISK"
+            assert "digital arrest" in (body["transcript_excerpt"] or "").lower()
+            assert any(i["code"] == "vishing_coercion_or_impersonation" for i in body["indicators"])
+
+    # Spoofed audio header -> 400
+    spoof_audio = client.post(
+        "/api/v1/analyze/file",
+        files={"file": ("fake.mp3", b"NOT_REAL_AUDIO", "audio/mpeg")},
+    )
+    assert spoof_audio.status_code == 400
+
+
+def test_agent_thinking_returned_when_present(client: TestClient) -> None:
+    fake_evidence = ExtractedEvidence(
+        input_summary="OLX advance scam asking for UPI PIN.",
+        asks_pin_to_receive_money=True,
+        evidence_spans=["enter your UPI PIN to receive"],
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(
+        fake_evidence,
+        thinking="Step 1: Checking whether sender requests PIN to credit money. Found explicit PIN-to-receive pattern.",
+    )
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        resp = client.post(
+            "/api/v1/analyze/text",
+            json={"content": "Enter your UPI PIN to receive Rs 12000", "verification_requested": False},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "Checking whether sender requests PIN" in body["agent_thinking"]
+
+
+def test_analyze_text_stream_emits_live_thinking_and_result(client: TestClient) -> None:
+    fake_evidence = ExtractedEvidence(
+        input_summary="OLX advance scam asking for UPI PIN.",
+        asks_pin_to_receive_money=True,
+        evidence_spans=["enter your UPI PIN to receive"],
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(
+        fake_evidence,
+        thinking="Chunk 1: Inspecting UPI message. | Chunk 2: Found PIN-to-receive scam.",
+    )
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        resp = client.post(
+            "/api/v1/analyze/text/stream",
+            json={"content": "Enter your UPI PIN to receive Rs 12000", "verification_requested": False},
+        )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/event-stream")
+    text = resp.text
+    assert "event: status" in text
+    assert "event: thinking" in text
+    assert "Chunk 1: Inspecting UPI message." in text
+    assert "Chunk 2: Found PIN-to-receive scam." in text
+    assert "event: result" in text
+    assert '"risk_category": "HIGH_RISK"' in text
+
+
+@pytest.mark.anyio
+async def test_grounding_handles_429_quota_gracefully() -> None:
+    from google.genai import errors as genai_errors
+    from app.grounding import verify_with_grounding
+
+    clear_grounding_cache()
+    evidence = ExtractedEvidence(
+        input_summary="Fake SBI message",
+        claimed_organization="SBI",
+        urls_found=["http://sbi-kyc-verify88.xyz/update"],
+    )
+    err = genai_errors.ClientError(429, {"error": {"code": 429, "message": "RESOURCE_EXHAUSTED"}})
+    with patch("app.grounding._run_search_sync", side_effect=err), patch(
+        "app.grounding.asyncio.sleep", new=AsyncMock()
+    ):
+        result = await verify_with_grounding(
+            verification_requested=True,
+            evidence=evidence,
+            settings=Settings(GEMINI_API_KEY="test-key"),
+        )
+    assert result.performed is True
+    assert result.status == "unavailable"
+    assert "429" in (result.summary or "")
+    assert result.sources == []
+
+
+@pytest.mark.anyio
+async def test_grounding_phone_only_not_falsely_corroborated_and_cached() -> None:
+    from app.grounding import verify_with_grounding
+
+    clear_grounding_cache()
+    phone_only_evidence = ExtractedEvidence(
+        input_summary="Suspicious call back request",
+        claimed_organization="SBI",
+        phone_numbers_found=["9876543210"],
+        urls_found=[],
+        suggested_verification_query="SBI fraud helpline 9876543210",
+    )
+    fake_sources = [GroundedSource(title="SBI Official", url="https://sbi.co.in")]
+    with patch(
+        "app.grounding._run_search_sync",
+        return_value=("Check official SBI helpline.", fake_sources),
+    ) as mock_search:
+        res1 = await verify_with_grounding(
+            verification_requested=True,
+            evidence=phone_only_evidence,
+            settings=Settings(GEMINI_API_KEY="test-key"),
+        )
+        res2 = await verify_with_grounding(
+            verification_requested=True,
+            evidence=phone_only_evidence,
+            settings=Settings(GEMINI_API_KEY="test-key"),
+        )
+
+    assert res1.status == "not_independently_confirmed"
+    assert res2.status == "not_independently_confirmed"
+    assert mock_search.call_count == 1  # second call served from TTL cache
+
+
+def test_multilingual_text_and_file_localization(client: TestClient) -> None:
+    fake_evidence = ExtractedEvidence(
+        input_summary="कॉलर ने डिजिटल अरेस्ट की धमकी दी।",
+        claimed_organization="Mumbai Police",
+        vishing_coercion_detected=True,
+        evidence_spans=["डिजिटल अरेस्ट"],
+    )
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService(fake_evidence)
+
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        hi_resp = client.post(
+            "/api/v1/analyze/text",
+            json={
+                "content": "आप डिजिटल अरेस्ट में हैं, फोन मत काटना",
+                "verification_requested": False,
+                "language": "hi",
+            },
+        )
+        fallback_lang_resp = client.post(
+            "/api/v1/analyze/text",
+            json={
+                "content": "Enter your UPI PIN to receive Rs 100",
+                "verification_requested": False,
+                "language": "xx-INVALID",
+            },
+        )
+        valid_wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
+        ta_file_resp = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("call.wav", valid_wav, "audio/wav")},
+            data={"verification_requested": "false", "language": "ta"},
+        )
+
+    assert hi_resp.status_code == 200
+    hi_body = hi_resp.json()
+    assert hi_body["language"] == "hi"
+    assert hi_body["heuristic_level_label"] == "उच्च जोखिम संकेत मिले"
+    assert any("वॉयस फ़िशिंग" in ind["title"] for ind in hi_body["indicators"])
+    assert any("डिजिटल अरेस्ट" in ind["evidence"] for ind in hi_body["indicators"])
+    assert "1930" in " ".join(hi_body["recommended_actions"])
+
+    assert fallback_lang_resp.status_code == 200
+    assert fallback_lang_resp.json()["language"] == "en"
+
+    assert ta_file_resp.status_code == 200
+    ta_body = ta_file_resp.json()
+    assert ta_body["language"] == "ta"
+    assert "அதிக ஆபத்து" in ta_body["heuristic_level_label"]
+    assert any("டிஜிட்டல் அரெஸ்ட்" in ind["explanation"] for ind in ta_body["indicators"])

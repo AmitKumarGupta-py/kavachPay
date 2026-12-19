@@ -1,0 +1,378 @@
+"""Official google-genai client wrapper with client reuse, retry, total timeout, and live thinking."""
+
+import asyncio
+from collections.abc import AsyncIterator
+import threading
+import time
+from typing import Any
+
+from fastapi import HTTPException, status
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types
+from pydantic import ValidationError
+
+from app.config import Settings
+from app.logging_config import logger
+from app.prompts import build_file_extraction_prompt, build_text_extraction_prompt
+from app.schemas import ExtractedEvidence
+
+_CLIENT_CACHE: dict[str, genai.Client] = {}
+_CLIENT_LOCK = threading.Lock()
+
+
+def get_shared_genai_client(api_key: str) -> genai.Client:
+    """Reuse a single genai.Client instance per API key to avoid per-request TLS churn."""
+    cleaned = api_key.strip()
+    if not cleaned:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="GEMINI_API_KEY is not configured on the backend.",
+        )
+    with _CLIENT_LOCK:
+        client = _CLIENT_CACHE.get(cleaned)
+        if client is None:
+            client = genai.Client(api_key=cleaned)
+            _CLIENT_CACHE[cleaned] = client
+        return client
+
+
+def _log_usage_metadata(response: Any, mode: str) -> None:
+    """Log token counts safely without logging user content or secrets."""
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return
+    prompt_tokens = getattr(usage, "prompt_token_count", None)
+    output_tokens = getattr(usage, "candidates_token_count", None)
+    thoughts_tokens = getattr(usage, "thoughts_token_count", None)
+    logger.info(
+        f"Gemini usage ({mode}): prompt={prompt_tokens}, output={output_tokens}, thoughts={thoughts_tokens}"
+    )
+
+
+class GeminiExtractionService:
+    """Handles structured extraction via google-genai with timeout, retry, and streaming."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+    def _build_client(self) -> genai.Client:
+        return get_shared_genai_client(self.settings.GEMINI_API_KEY)
+
+    @staticmethod
+    def _extract_thought_summary(response: Any) -> str | None:
+        """Extract model thought parts when include_thoughts=True is supported."""
+        candidates = getattr(response, "candidates", None) or []
+        if not candidates:
+            return None
+        content = getattr(candidates[0], "content", None)
+        parts = getattr(content, "parts", None) or []
+        thoughts: list[str] = []
+        for part in parts:
+            is_thought = getattr(part, "thought", None)
+            part_text = getattr(part, "text", None)
+            if isinstance(is_thought, bool) and is_thought and isinstance(part_text, str):
+                cleaned = part_text.strip()
+                if cleaned:
+                    thoughts.append(cleaned)
+        return "\n\n".join(thoughts) if thoughts else None
+
+    def _generate_structured(self, contents: Any) -> tuple[ExtractedEvidence, str | None]:
+        client = self._build_client()
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=ExtractedEvidence,
+            thinking_config=types.ThinkingConfig(
+                thinking_level="medium",
+                include_thoughts=True,
+            ),
+        )
+        response = client.models.generate_content(
+            model=self.settings.GEMINI_MODEL,
+            contents=contents,
+            config=config,
+        )
+        _log_usage_metadata(response, "sync")
+        raw_json = response.text or ""
+        if not raw_json.strip():
+            raise ValueError("Gemini returned an empty structured response.")
+        evidence = ExtractedEvidence.model_validate_json(raw_json)
+        thought_summary = self._extract_thought_summary(response)
+        return evidence, thought_summary
+
+    @staticmethod
+    def _map_api_error(exc: genai_errors.APIError) -> HTTPException:
+        code = getattr(exc, "code", None)
+        if code == 429:
+            return HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Gemini API rate limit or quota exceeded (HTTP 429). Showing deterministic fallback checks where available.",
+            )
+        return HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI analysis service failed to process the request safely.",
+        )
+
+    async def _run_with_retry(self, contents: Any) -> tuple[ExtractedEvidence, str | None]:
+        if not self.settings.GEMINI_API_KEY.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="GEMINI_API_KEY is not configured on the backend.",
+            )
+
+        last_error: Exception | None = None
+        for attempt in range(2):
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(self._generate_structured, contents),
+                    timeout=self.settings.REQUEST_TIMEOUT_SECONDS,
+                )
+            except asyncio.TimeoutError as exc:
+                last_error = exc
+                logger.warning(
+                    "Gemini extraction timed out",
+                    extra={"extra_fields": {"attempt": attempt + 1}},
+                )
+            except genai_errors.APIError as exc:
+                last_error = exc
+                status_code = getattr(exc, "code", None)
+                logger.warning(
+                    f"Gemini API error during extraction (status={status_code}, attempt={attempt + 1})",
+                )
+                if status_code not in (429, 500, 502, 503, 504):
+                    break
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+            except (ValidationError, ValueError) as exc:
+                last_error = exc
+                logger.warning("Gemini returned invalid schema payload")
+                break
+            except HTTPException:
+                raise
+            except Exception as exc:
+                last_error = exc
+                logger.error(f"Unexpected Gemini extraction error: {type(exc).__name__}")
+                break
+
+        if isinstance(last_error, asyncio.TimeoutError):
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="AI analysis timed out. Please retry in a moment.",
+            )
+        if isinstance(last_error, genai_errors.APIError):
+            raise self._map_api_error(last_error)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="AI analysis service failed to process the request safely.",
+        )
+
+    async def extract_from_text_with_thinking(
+        self, normalized_text: str, language: str = "en"
+    ) -> tuple[ExtractedEvidence, str | None]:
+        """Extract structured evidence and Gemini thinking summary from text."""
+        prompt = build_text_extraction_prompt(normalized_text, language=language)
+        return await self._run_with_retry(prompt)
+
+    async def extract_from_text(
+        self, normalized_text: str, language: str = "en"
+    ) -> ExtractedEvidence:
+        """Extract structured fraud-triage evidence from normalized text."""
+        evidence, _ = await self.extract_from_text_with_thinking(
+            normalized_text, language=language
+        )
+        return evidence
+
+    async def extract_from_file_with_thinking(
+        self,
+        file_bytes: bytes,
+        mime_type: str,
+        optional_context: str = "",
+        language: str = "en",
+    ) -> tuple[ExtractedEvidence, str | None]:
+        """Extract structured evidence and Gemini thinking summary from image, PDF, or audio."""
+        prompt = build_file_extraction_prompt(
+            optional_context=optional_context, language=language
+        )
+        contents = [
+            types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
+            prompt,
+        ]
+        return await self._run_with_retry(contents)
+
+    async def extract_from_file(
+        self,
+        file_bytes: bytes,
+        mime_type: str,
+        optional_context: str = "",
+        language: str = "en",
+    ) -> ExtractedEvidence:
+        """Extract structured fraud-triage evidence from image, PDF, or audio bytes."""
+        evidence, _ = await self.extract_from_file_with_thinking(
+            file_bytes=file_bytes,
+            mime_type=mime_type,
+            optional_context=optional_context,
+            language=language,
+        )
+        return evidence
+
+    async def _stream_structured(
+        self, contents: Any
+    ) -> AsyncIterator[tuple[str, Any]]:
+        """Yield ('thinking', delta) live chunks followed by ('done', (evidence, full_thinking))."""
+        if not self.settings.GEMINI_API_KEY.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="GEMINI_API_KEY is not configured on the backend.",
+            )
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        cancel_event = threading.Event()
+        deadline = time.monotonic() + self.settings.REQUEST_TIMEOUT_SECONDS
+
+        def _worker() -> None:
+            thought_parts: list[str] = []
+            json_parts: list[str] = []
+            emitted_any_thought = False
+            last_chunk: Any = None
+            try:
+                client = self._build_client()
+                config = types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=ExtractedEvidence,
+                    thinking_config=types.ThinkingConfig(
+                        thinking_level="medium",
+                        include_thoughts=True,
+                    ),
+                )
+                for attempt in range(2):
+                    if cancel_event.is_set():
+                        return
+                    try:
+                        stream = client.models.generate_content_stream(
+                            model=self.settings.GEMINI_MODEL,
+                            contents=contents,
+                            config=config,
+                        )
+                        for chunk in stream:
+                            if cancel_event.is_set() or time.monotonic() > deadline:
+                                return
+                            last_chunk = chunk
+                            candidates = getattr(chunk, "candidates", None) or []
+                            if not candidates:
+                                continue
+                            content = getattr(candidates[0], "content", None)
+                            parts = getattr(content, "parts", None) or []
+                            for part in parts:
+                                part_text = getattr(part, "text", None)
+                                if not isinstance(part_text, str) or not part_text:
+                                    continue
+                                is_thought = getattr(part, "thought", None)
+                                if isinstance(is_thought, bool) and is_thought:
+                                    emitted_any_thought = True
+                                    thought_parts.append(part_text)
+                                    loop.call_soon_threadsafe(
+                                        queue.put_nowait, ("thinking", part_text)
+                                    )
+                                else:
+                                    json_parts.append(part_text)
+                        break
+                    except genai_errors.APIError as api_exc:
+                        status_code = getattr(api_exc, "code", None)
+                        logger.warning(
+                            f"Gemini API error during streaming extraction (status={status_code}, attempt={attempt + 1})"
+                        )
+                        if (
+                            not emitted_any_thought
+                            and not json_parts
+                            and status_code in (429, 503, 504)
+                            and attempt == 0
+                            and time.monotonic() + 1.5 < deadline
+                        ):
+                            time.sleep(1.0)
+                            continue
+                        raise
+
+                if last_chunk is not None:
+                    _log_usage_metadata(last_chunk, "stream")
+
+                raw_json = "".join(json_parts)
+                if not raw_json.strip():
+                    raise ValueError("Gemini returned an empty structured response.")
+                evidence = ExtractedEvidence.model_validate_json(raw_json)
+                full_thinking = "".join(thought_parts).strip() or None
+                loop.call_soon_threadsafe(
+                    queue.put_nowait, ("done", (evidence, full_thinking))
+                )
+            except Exception as exc:
+                loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+
+        worker_future = loop.run_in_executor(None, _worker)
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError()
+                kind, payload = await asyncio.wait_for(
+                    queue.get(),
+                    timeout=remaining,
+                )
+                if kind == "thinking":
+                    yield ("thinking", payload)
+                elif kind == "done":
+                    yield ("done", payload)
+                    break
+                elif kind == "error":
+                    exc = payload
+                    if isinstance(exc, HTTPException):
+                        raise exc
+                    if isinstance(exc, genai_errors.APIError):
+                        raise self._map_api_error(exc)
+                    if isinstance(exc, (ValidationError, ValueError)):
+                        logger.warning("Gemini returned invalid schema payload in stream")
+                        raise HTTPException(
+                            status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail="AI analysis service returned an invalid structured payload.",
+                        )
+                    logger.error(
+                        f"Unexpected Gemini streaming error: {type(exc).__name__}"
+                    )
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail="AI analysis service failed to process the request safely.",
+                    )
+        except asyncio.TimeoutError:
+            cancel_event.set()
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="AI analysis timed out. Please retry in a moment.",
+            )
+        finally:
+            cancel_event.set()
+            _ = worker_future
+
+    async def stream_from_text(
+        self, normalized_text: str, language: str = "en"
+    ) -> AsyncIterator[tuple[str, Any]]:
+        """Stream live Gemini thoughts and final ExtractedEvidence for text input."""
+        prompt = build_text_extraction_prompt(normalized_text, language=language)
+        async for item in self._stream_structured(prompt):
+            yield item
+
+    async def stream_from_file(
+        self,
+        file_bytes: bytes,
+        mime_type: str,
+        optional_context: str = "",
+        language: str = "en",
+    ) -> AsyncIterator[tuple[str, Any]]:
+        """Stream live Gemini thoughts and final ExtractedEvidence for uploaded files."""
+        prompt = build_file_extraction_prompt(
+            optional_context=optional_context, language=language
+        )
+        contents = [
+            types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
+            prompt,
+        ]
+        async for item in self._stream_structured(contents):
+            yield item

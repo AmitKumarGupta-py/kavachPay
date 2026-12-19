@@ -1,0 +1,27 @@
+# Dependencies & virtual environments
+**/node_modules/
+**/.venv/
+venv/
+env/
+
+# Build outputs & caches
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# Environment & secrets (never commit API keys)
+.env
+.env.*
+frontend/.env*
+backend/.env*
+!.env.example
+
+# OS / IDE artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

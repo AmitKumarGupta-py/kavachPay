@@ -1,0 +1,188 @@
+# API Reference — KavachPay AI
+
+All API endpoints are served from the same HTTPS origin as the frontend (`https://kavachpayai.cloud.run` in production, `http://127.0.0.1:8080` locally).
+
+---
+
+## Endpoints Summary
+
+| Method | Path | Content-Type | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/health` | `application/json` | Liveness/readiness check with active Gemini model and API-key status |
+| `POST` | `/api/v1/analyze/text` | `application/json` | Analyze text/SMS/URL/UPI/invoice/transcript and return JSON |
+| `POST` | `/api/v1/analyze/text/stream` | `application/json` | Same as above, streaming live Gemini thinking via SSE (`text/event-stream`) |
+| `POST` | `/api/v1/analyze/file` | `multipart/form-data` | Analyze screenshot, PDF invoice, or call audio recording and return JSON |
+| `POST` | `/api/v1/analyze/file/stream` | `multipart/form-data` | Same as above, streaming live Gemini thinking via SSE (`text/event-stream`) |
+
+---
+
+## Supported Languages (`language`)
+
+Unsupported or omitted values safely normalize to `"en"`.
+
+| Code | Language | Voice Locale |
+| :--- | :--- | :--- |
+| `en` | English (default) | `en-IN` |
+| `hi` | Hindi (`हिन्दी`) | `hi-IN` |
+| `mr` | Marathi (`मराठी`) | `mr-IN` |
+| `ta` | Tamil (`தமிழ்`) | `ta-IN` |
+| `te` | Telugu (`తెలుగు`) | `te-IN` |
+| `bn` | Bengali (`বাংলা`) | `bn-IN` |
+
+---
+
+## Supported Upload File Types (Max `5 MB`, Magic-Byte Verified)
+
+| Category | Formats | Accepted MIME Types |
+| :--- | :--- | :--- |
+| Images | PNG, JPEG, WEBP | `image/png`, `image/jpeg`, `image/webp` |
+| Documents | PDF | `application/pdf` |
+| Call Audio / Voice | MP3, WAV, WEBM, OGG, M4A/MP4 | `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/webm`, `video/webm`, `audio/ogg`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `video/mp4` |
+
+`application/octet-stream` is accepted **only** when leading magic bytes match one of the supported formats above.
+
+---
+
+## 1. `GET /health`
+
+```bash
+curl https://kavachpayai.cloud.run/health
+```
+
+```json
+{
+  "status": "ok",
+  "model": "gemini-4-hydrogen",
+  "api_key_configured": true
+}
+```
+
+---
+
+## 2. `POST /api/v1/analyze/text` (and `/text/stream`)
+
+**Request Body:**
+```json
+{
+  "content": "URGENT: Dear SBI customer your YONO KYC expires in 2 hours! Update PAN at http://sbi-kyc-verify88.xyz/update",
+  "verification_requested": true,
+  "language": "en"
+}
+```
+
+| Field | Type | Required | Constraints |
+| :--- | :--- | :--- | :--- |
+| `content` | `string` | Yes | Non-empty after normalization, max `12,000` chars |
+| `verification_requested` | `boolean` | No | Default `false` |
+| `language` | `string` | No | Default `"en"`; one of `en`, `hi`, `mr`, `ta`, `te`, `bn` |
+
+**Example:**
+```bash
+curl -X POST https://kavachpayai.cloud.run/api/v1/analyze/text \
+  -H "Content-Type: application/json" \
+  -d '{"content":"आप डिजिटल अरेस्ट में हैं, फोन मत काटना","verification_requested":false,"language":"hi"}'
+```
+
+---
+
+## 3. `POST /api/v1/analyze/file` (and `/file/stream`)
+
+**Multipart Form Fields:**
+
+| Field | Type | Required | Constraints |
+| :--- | :--- | :--- | :--- |
+| `file` | `UploadFile` | Yes | Supported image/PDF/audio, non-empty, max `5 MB`, magic-byte verified |
+| `verification_requested` | `boolean` | No | Default `false` |
+| `context` | `string` | No | Optional untrusted context, max `12,000` chars |
+| `language` | `string` | No | Default `"en"`; one of `en`, `hi`, `mr`, `ta`, `te`, `bn` |
+
+**Example (Audio Vishing Analysis):**
+```bash
+curl -X POST https://kavachpayai.cloud.run/api/v1/analyze/file \
+  -F "file=@call-recording.wav" \
+  -F "verification_requested=false" \
+  -F "context=Unknown caller claiming Mumbai Police" \
+  -F "language=en"
+```
+
+---
+
+## `AnalysisResponse` Schema
+
+```json
+{
+  "analysis_id": "8d8e1987-...",
+  "status": "completed",
+  "language": "en",
+  "risk_category": "HIGH_RISK",
+  "heuristic_level_label": "High Risk Indicators Detected",
+  "summary": "...",
+  "indicators": [
+    {
+      "code": "suspicious_or_lookalike_url",
+      "title": "Suspicious or Lookalike Verification URL",
+      "severity": "high",
+      "evidence": "https://thisfakebd.com",
+      "explanation": "..."
+    }
+  ],
+  "safe_signals": ["No OTP, PIN, or secret credential request detected"],
+  "invoice_audit": {
+    "gstin_valid_format": false,
+    "math_checked": true,
+    "discrepancies": ["..."]
+  },
+  "verification": {
+    "performed": true,
+    "status": "not_independently_confirmed",
+    "summary": "...",
+    "sources": [{ "title": "...", "url": "https://..." }]
+  },
+  "uncertainties": [],
+  "recommended_actions": ["..."],
+  "report_draft": {
+    "helpline": "1930 / cybercrime.gov.in",
+    "subject": "Suspected Financial Scam / Phishing Triage Report (...)",
+    "body": "..."
+  },
+  "transcript_excerpt": null,
+  "agent_thinking": "...",
+  "decision_trace": ["1. ...", "2. ...", "3. ...", "4. ...", "5. ..."],
+  "disclaimer": "..."
+}
+```
+
+### `risk_category` Values
+- `HIGH_RISK`: `>= 1` high-severity rule OR `>= 2` medium-severity rules triggered.
+- `VERIFY_INDEPENDENTLY`: `1` medium-severity rule OR unresolved uncertainties accompany an external organization/URL/UPI claim.
+- `SAFE_LOOKING`: `0` rules triggered (absence of indicators does not guarantee safety).
+
+### `status` Values
+- `completed`: Full Gemini extraction + deterministic rules completed.
+- `partial_fallback`: Gemini failed/timed out on text analysis; deterministic rules, URL parser, and GSTIN checks still ran.
+
+---
+
+## SSE Stream Events (`/*/stream`)
+
+Responses use `Content-Type: text/event-stream`:
+
+| Event | Payload | Purpose |
+| :--- | :--- | :--- |
+| `status` | `{"stage": "extracting" \| "rules_and_grounding", "message": "..."}` | Advances the UI progress stepper |
+| `thinking` | `{"delta": "..."}` | Incremental Gemini thought-summary text chunk |
+| `result` | Full `AnalysisResponse` object | Final triage result |
+| `error` | `{"detail": "..."}` | Non-fallback failure message |
+
+---
+
+## HTTP Error Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `400` | Empty/oversized text, empty file, or spoofed magic bytes / Content-Type mismatch |
+| `413` | Uploaded file exceeds `MAX_UPLOAD_BYTES` (`5 MB`) |
+| `415` | Unsupported file format / MIME type |
+| `429` | Per-IP rate limit exceeded (`RATE_LIMIT_PER_MINUTE`, default `20/min`) |
+| `502` / `504` | Upstream Gemini failure/timeout (file/stream routes; text falls back to `partial_fallback`) |
+| `503` | `GEMINI_API_KEY` is not configured on the backend |
