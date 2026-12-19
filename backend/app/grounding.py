@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import OrderedDict
+import re
 import threading
 import time
 from urllib.parse import urlparse
@@ -10,10 +11,17 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.config import Settings
-from app.gemini_client import get_shared_genai_client
+from app.gemini_client import (
+    get_gemini_executor,
+    get_shared_genai_client,
+    is_quota_exhausted_error,
+)
 from app.logging_config import logger
 from app.rules_engine import is_official_indian_domain
 from app.schemas import ExtractedEvidence, GroundedSource, VerificationResult
+
+_SAFE_QUERY_CHARS_RE = re.compile(r"[^\w\s.,:/@+-]", re.UNICODE)
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 _CACHE_TTL_SECONDS = 300.0
 _CACHE_MAX_SIZE = 128
@@ -49,21 +57,49 @@ def _cache_set(key: str, value: tuple[str, list[GroundedSource]]) -> None:
             _GROUNDING_CACHE.popitem(last=False)
 
 
+def _sanitize_search_query(raw: str) -> str:
+    """Constrain search query length and strip control/injection characters."""
+    cleaned = _CONTROL_RE.sub(" ", raw)
+    cleaned = _SAFE_QUERY_CHARS_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:120]
+
+
 def _build_search_query(evidence: ExtractedEvidence) -> str | None:
-    if evidence.suggested_verification_query and evidence.suggested_verification_query.strip():
-        return evidence.suggested_verification_query.strip()
     parts: list[str] = []
-    if evidence.claimed_organization:
-        parts.append(evidence.claimed_organization.strip())
+    if evidence.claimed_organization and evidence.claimed_organization.strip():
+        parts.append(_sanitize_search_query(evidence.claimed_organization))
     if evidence.urls_found:
-        parts.append(evidence.urls_found[0].strip())
-    if not parts:
-        return None
-    return f"official domain customer care fraud advisory {' '.join(parts)}"
+        raw_url = evidence.urls_found[0].strip()
+        parsed = urlparse(raw_url if "://" in raw_url else f"https://{raw_url}")
+        host = (parsed.hostname or "").lower()
+        if host:
+            parts.append(_sanitize_search_query(host))
+    if parts:
+        return _sanitize_search_query(
+            f"official domain customer care fraud advisory {' '.join(parts)}"
+        )
+    if evidence.suggested_verification_query and evidence.suggested_verification_query.strip():
+        sanitized = _sanitize_search_query(evidence.suggested_verification_query)
+        return sanitized or None
+    return None
+
+
+def _is_safe_grounding_uri(uri: str) -> bool:
+    """Allow only http/https URIs with a hostname and no embedded credentials."""
+    try:
+        parsed = urlparse(uri.strip())
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    if not parsed.hostname or parsed.username or parsed.password:
+        return False
+    return True
 
 
 def _extract_grounding_sources(response: object) -> list[GroundedSource]:
-    """Extract and deduplicate URLs strictly from grounding_metadata.grounding_chunks."""
+    """Extract, validate, and deduplicate URLs strictly from grounding_metadata.grounding_chunks."""
     candidates = getattr(response, "candidates", None) or []
     if not candidates:
         return []
@@ -79,16 +115,17 @@ def _extract_grounding_sources(response: object) -> list[GroundedSource]:
         if web is None:
             continue
         uri = (getattr(web, "uri", None) or "").strip()
-        title = (getattr(web, "title", None) or "").strip() or uri
-        if not uri or uri in seen_urls:
+        if not uri or not _is_safe_grounding_uri(uri) or uri in seen_urls:
             continue
+        title = (getattr(web, "title", None) or "").strip() or uri
         seen_urls.add(uri)
         sources.append(GroundedSource(title=title, url=uri))
     return sources
 
 
 def _run_search_sync(settings: Settings, query: str) -> tuple[str, list[GroundedSource]]:
-    client = get_shared_genai_client(settings.GEMINI_API_KEY)
+    timeout_sec = min(settings.REQUEST_TIMEOUT_SECONDS, 25)
+    client = get_shared_genai_client(settings.GEMINI_API_KEY, timeout_seconds=timeout_sec)
     prompt = (
         "Check official domain, customer care channels, or published fraud advisories for: "
         f"{query}. Keep answer factual in 2-3 sentences."
@@ -110,11 +147,23 @@ def _derive_verification_status(
     evidence: ExtractedEvidence,
     sources: list[GroundedSource],
 ) -> str:
-    """Only mark corroborated when an explicit URL claim matches official Indian allowlist."""
+    """Only mark corroborated when URL claims match official allowlist with no risk/phone/UPI contradictions."""
     if not sources:
         return "not_independently_confirmed"
     if not evidence.urls_found:
         # Phone/UPI-only claims cannot be corroborated solely by returning generic search chunks
+        return "not_independently_confirmed"
+    if (
+        evidence.phone_numbers_found
+        or evidence.upi_ids_found
+        or evidence.asks_otp_pin_password
+        or evidence.asks_pin_to_receive_money
+        or evidence.asks_remote_screen_share
+        or evidence.vishing_coercion_detected
+        or evidence.urgency_or_threat_present
+        or evidence.payment_beneficiary_mismatch
+    ):
+        # Official URL mixed with an unverified phone/UPI or scam cue must never read as corroborated
         return "not_independently_confirmed"
     all_official = all(
         is_official_indian_domain(
@@ -174,10 +223,12 @@ async def verify_with_grounding(
         )
 
     last_api_error: genai_errors.APIError | None = None
+    loop = asyncio.get_running_loop()
+    executor = get_gemini_executor(settings.GEMINI_MAX_CONCURRENCY)
     for attempt in range(2):
         try:
             summary, sources = await asyncio.wait_for(
-                asyncio.to_thread(_run_search_sync, settings, query),
+                loop.run_in_executor(executor, _run_search_sync, settings, query),
                 timeout=min(settings.REQUEST_TIMEOUT_SECONDS, 25),
             )
             if sources:
@@ -201,8 +252,8 @@ async def verify_with_grounding(
             last_api_error = exc
             code = getattr(exc, "code", None)
             logger.warning(f"Google Search grounding APIError (code={code}, attempt={attempt + 1})")
-            if code in (429, 503) and attempt == 0:
-                await asyncio.sleep(1.5)
+            if not is_quota_exhausted_error(exc) and code in (429, 503) and attempt == 0:
+                await asyncio.sleep(1.2)
                 continue
             break
         except Exception as exc:

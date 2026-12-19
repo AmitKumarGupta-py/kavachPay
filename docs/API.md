@@ -8,7 +8,9 @@ All API endpoints are served from the same HTTPS origin as the frontend (`https:
 
 | Method | Path | Content-Type | Description |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/health` | `application/json` | Liveness/readiness check with active Gemini model and API-key status |
+| `GET` | `/health` | `application/json` | Backwards-compatible health check with model, API-key status, and safe input limits |
+| `GET` | `/health/live` | `application/json` | Process liveness probe |
+| `GET` | `/health/ready` | `application/json` | Readiness probe (`503` when `GEMINI_API_KEY` is missing) |
 | `POST` | `/api/v1/analyze/text` | `application/json` | Analyze text/SMS/URL/UPI/invoice/transcript and return JSON |
 | `POST` | `/api/v1/analyze/text/stream` | `application/json` | Same as above, streaming live Gemini thinking via SSE (`text/event-stream`) |
 | `POST` | `/api/v1/analyze/file` | `multipart/form-data` | Analyze screenshot, PDF invoice, or call audio recording and return JSON |
@@ -53,7 +55,10 @@ curl https://aikavachpay.cloud.run/health
 {
   "status": "ok",
   "model": "gemini-4-hydrogen",
-  "api_key_configured": true
+  "api_key_configured": true,
+  "max_text_chars": 12000,
+  "max_upload_bytes": 5242880,
+  "max_audio_duration_seconds": 300
 }
 ```
 

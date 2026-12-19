@@ -32,6 +32,11 @@ import type {
 } from "../types";
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import { UI_COPY, getLanguageMeta, type AppLanguage } from "../i18n";
+import {
+  defangUrlsInText,
+  isOfficialIndianHost,
+  parseSafeHttpUrl,
+} from "../utils/urlSafety";
 import { ReportDraftCard } from "./ReportDraftCard";
 
 interface ResultDashboardProps {
@@ -105,23 +110,11 @@ const SEVERITY_HIGHLIGHT: Record<IndicatorSeverity, string> = {
   low: "bg-slate-200/80 text-slate-900 border-b-2 border-slate-400 hover:bg-slate-300/80",
 };
 
-const GROUNDING_STATUS_LABEL: Record<string, { text: string; classes: string }> = {
-  corroborated: {
-    text: "Corroborated via Search",
-    classes: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  },
-  not_independently_confirmed: {
-    text: "Not Independently Confirmed",
-    classes: "bg-amber-100 text-amber-800 border-amber-200",
-  },
-  unavailable: {
-    text: "Search Check Unavailable",
-    classes: "bg-slate-100 text-slate-700 border-slate-200",
-  },
-  not_requested: {
-    text: "Not Requested",
-    classes: "bg-slate-100 text-slate-600 border-slate-200",
-  },
+const GROUNDING_STATUS_CLASS: Record<string, string> = {
+  corroborated: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  not_independently_confirmed: "bg-amber-100 text-amber-800 border-amber-200",
+  unavailable: "bg-slate-100 text-slate-700 border-slate-200",
+  not_requested: "bg-slate-100 text-slate-600 border-slate-200",
 };
 
 interface HighlightSegment {
@@ -207,10 +200,6 @@ function buildHighlightedSegments(
   return { segments, matchedCount: nonOverlapping.length };
 }
 
-function isSafeHttpUrl(url: string): boolean {
-  return /^https?:\/\//i.test(url.trim());
-}
-
 export function ResultDashboard({
   result,
   analyzedText = null,
@@ -234,9 +223,12 @@ export function ResultDashboard({
   const [checkedActions, setCheckedActions] = useState<Record<number, boolean>>({});
   const [sharedCopied, setSharedCopied] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [missingVoiceWarn, setMissingVoiceWarn] = useState(false);
 
   const ttsSupported =
     typeof window !== "undefined" && "speechSynthesis" in window;
+  const nativeShareSupported =
+    typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const stopSpeaking = () => {
     if (ttsSupported) {
@@ -248,6 +240,7 @@ export function ResultDashboard({
   const speakVerdict = () => {
     if (!ttsSupported) return;
     window.speechSynthesis.cancel();
+    setMissingVoiceWarn(false);
     const topReasons =
       result.indicators.length > 0
         ? `${result.indicators
@@ -260,11 +253,16 @@ export function ResultDashboard({
     utterance.lang = langMeta.bcp47;
     utterance.rate = 0.96;
     const voices = window.speechSynthesis.getVoices();
-    const preferred =
+    const exactMatch =
       voices.find((v) => v.lang.toLowerCase() === langMeta.bcp47.toLowerCase()) ??
-      voices.find((v) => v.lang.toLowerCase().startsWith(language)) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(language));
+    const preferred =
+      exactMatch ??
       voices.find((v) => v.lang.toLowerCase() === "en-in") ??
       voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+    if (language !== "en" && voices.length > 0 && !exactMatch) {
+      setMissingVoiceWarn(true);
+    }
     if (preferred) utterance.voice = preferred;
     utterance.onstart = () => setIsSpeaking(true);
     utterance.onend = () => setIsSpeaking(false);
@@ -278,6 +276,7 @@ export function ResultDashboard({
     setHighlightedIdx(null);
     setCheckedActions({});
     setSharedCopied(false);
+    setMissingVoiceWarn(false);
     stopSpeaking();
     if (autoSpeak && ttsSupported) {
       speakVerdict();
@@ -346,26 +345,30 @@ export function ResultDashboard({
     setCheckedActions((prev) => ({ ...prev, [idx]: !prev[idx] }));
   };
 
-  const groundingBadge =
-    GROUNDING_STATUS_LABEL[result.verification.status] ??
-    GROUNDING_STATUS_LABEL.unavailable;
+  const groundingClass =
+    GROUNDING_STATUS_CLASS[result.verification.status] ??
+    GROUNDING_STATUS_CLASS.unavailable;
 
   const buildShareText = () => {
     const reasons =
       result.indicators.length > 0
-        ? result.indicators.map((i) => `• [${i.severity.toUpperCase()}] ${i.title}`).join("\n")
+        ? result.indicators
+            .map((i) => `• [${i.severity.toUpperCase()}] ${i.title}`)
+            .join("\n")
         : `• ${copy.zeroIndicators} (${result.safe_signals.length})`;
-    return [
-      `KavachPay AI — ${headlineText}`,
-      `${result.risk_category} (${result.heuristic_level_label})`,
-      ``,
-      `${result.summary}`,
-      ``,
-      reasons,
-      ``,
-      `${copy.doRightNow}: ${actionCalloutText}`,
-      `1930 | cybercrime.gov.in`,
-    ].join("\n");
+    return defangUrlsInText(
+      [
+        `KavachPay AI — ${headlineText}`,
+        `${result.risk_category} (${result.heuristic_level_label})`,
+        ``,
+        `${result.summary}`,
+        ``,
+        reasons,
+        ``,
+        `${copy.doRightNow}: ${actionCalloutText}`,
+        `1930 | cybercrime.gov.in`,
+      ].join("\n")
+    );
   };
 
   const handleCopyShareAlert = async () => {
@@ -378,36 +381,85 @@ export function ResultDashboard({
     }
   };
 
+  const handleNativeShareAlert = async () => {
+    if (!nativeShareSupported) return;
+    try {
+      await navigator.share({
+        title: `KavachPay AI — ${result.risk_category}`,
+        text: buildShareText(),
+      });
+    } catch {
+      // User dismissed share sheet
+    }
+  };
+
   const handleDownloadReport = () => {
     const lines = [
       `KAVACHPAY AI — FRAUD TRIAGE REPORT`,
       `Analysis ID: ${result.analysis_id}`,
+      `Language: ${result.language ?? language}`,
       `Verdict: ${result.risk_category} (${result.heuristic_level_label})`,
       `Status: ${result.status}`,
       ``,
       `SUMMARY`,
       result.summary,
       ``,
-      `MATCHED INDICATORS (${result.indicators.length})`,
+      ...(result.transcript_excerpt
+        ? [`${copy.transcriptHeading.toUpperCase()}`, result.transcript_excerpt, ``]
+        : []),
+      `${copy.matchedIndicatorsHeading.toUpperCase()} (${result.indicators.length})`,
       ...(result.indicators.length > 0
         ? result.indicators.map(
             (i, idx) =>
-              `${idx + 1}. [${i.severity.toUpperCase()}] ${i.title} (${i.code})\n   Evidence: "${i.evidence}"\n   Explanation: ${i.explanation}`
+              `${idx + 1}. [${i.severity.toUpperCase()}] ${i.title} (${i.code})\n   ${copy.evidenceLabel} "${i.evidence}"\n   ${i.explanation}`
           )
         : ["None"]),
       ``,
-      `SAFE SIGNALS (${result.safe_signals.length})`,
+      `${copy.checksPassedHeading.toUpperCase()} (${result.safe_signals.length})`,
       ...(result.safe_signals.length > 0
         ? result.safe_signals.map((s) => `- ${s}`)
         : ["None"]),
       ``,
-      `RECOMMENDED NEXT STEPS`,
+      ...(result.invoice_audit
+        ? [
+            `${copy.invoiceAuditHeading.toUpperCase()}`,
+            `GSTIN Valid: ${
+              result.invoice_audit.gstin_valid_format === null
+                ? copy.noGstin
+                : result.invoice_audit.gstin_valid_format
+                ? copy.gstinValid
+                : copy.gstinInvalid
+            }`,
+            `Math Checked: ${result.invoice_audit.math_checked ? "Yes" : "No"}`,
+            ...(result.invoice_audit.discrepancies.length > 0
+              ? result.invoice_audit.discrepancies.map((d) => `- ${d}`)
+              : [copy.noInvoiceErrors]),
+            ``,
+          ]
+        : []),
+      ...(result.verification.status !== "not_requested"
+        ? [
+            `${copy.groundingHeading.toUpperCase()}`,
+            `Status: ${groundingLabel}`,
+            ...(result.verification.summary ? [result.verification.summary] : []),
+            ...result.verification.sources.map((s) => `- ${s.title}: ${s.url}`),
+            ``,
+          ]
+        : []),
+      `${copy.checklistHeading.toUpperCase()}`,
       ...result.recommended_actions.map((a, idx) => `${idx + 1}. ${a}`),
       ``,
+      ...(result.uncertainties.length > 0
+        ? [
+            `${copy.uncertaintiesHeading.toUpperCase()}`,
+            ...result.uncertainties.map((u) => `- ${u}`),
+            ``,
+          ]
+        : []),
       ...(result.report_draft
         ? [
-            `1930 REPORT DRAFT (${result.report_draft.helpline})`,
-            `Subject: ${result.report_draft.subject}`,
+            `${copy.reportHeading.toUpperCase()} (${result.report_draft.helpline})`,
+            `${copy.subjectLabel} ${result.report_draft.subject}`,
             result.report_draft.body,
             ``,
           ]
@@ -483,6 +535,16 @@ export function ResultDashboard({
                 </>
               )}
             </button>
+            {nativeShareSupported && (
+              <button
+                type="button"
+                onClick={handleNativeShareAlert}
+                className="inline-flex items-center gap-1.5 rounded-md bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1 text-xs font-semibold text-white transition"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span>{copy.shareAlert}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDownloadReport}
@@ -498,6 +560,13 @@ export function ResultDashboard({
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
+          {missingVoiceWarn && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+              <Info className="h-3.5 w-3.5 text-amber-700 mt-0.5 shrink-0" />
+              <span>{copy.noLocalVoiceWarning}</span>
+            </div>
+          )}
+
           {result.status === "partial_fallback" && (
             <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-100/90 px-3.5 py-2.5 text-xs font-medium text-amber-950">
               <AlertTriangle className="h-4 w-4 text-amber-700 mt-0.5 shrink-0" />
@@ -914,7 +983,7 @@ export function ResultDashboard({
               </h3>
             </div>
             <span
-              className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold ${groundingBadge.classes}`}
+              className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold ${groundingClass}`}
             >
               {groundingLabel}
             </span>
@@ -927,19 +996,35 @@ export function ResultDashboard({
           {result.verification.sources.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-1">
               {result.verification.sources
-                .filter((src) => isSafeHttpUrl(src.url))
-                .map((src, idx) => (
-                  <a
-                    key={`${src.url}-${idx}`}
-                    href={src.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-800 transition"
-                  >
-                    <span className="truncate max-w-[240px]">{src.title}</span>
-                    <ExternalLink className="h-3 w-3 text-slate-500 shrink-0" />
-                  </a>
-                ))}
+                .map((src) => ({ src, parsed: parseSafeHttpUrl(src.url) }))
+                .filter(({ parsed }) => parsed.safe)
+                .map(({ src, parsed }, idx) => {
+                  const official = isOfficialIndianHost(parsed.hostname);
+                  return (
+                    <a
+                      key={`${src.url}-${idx}`}
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-800 transition"
+                    >
+                      <span className="truncate max-w-[180px]">{src.title}</span>
+                      <span className="font-mono text-[10px] text-slate-500">
+                        ({parsed.hostname})
+                      </span>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          official
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {official ? copy.officialDomainBadge : copy.externalDomainBadge}
+                      </span>
+                      <ExternalLink className="h-3 w-3 text-slate-500 shrink-0" />
+                    </a>
+                  );
+                })}
             </div>
           )}
         </section>
@@ -1017,6 +1102,7 @@ export function ResultDashboard({
       {result.report_draft && (
         <ReportDraftCard
           draft={result.report_draft}
+          analysisId={result.analysis_id}
           language={language}
           onOpenRecoveryGuide={onOpenRecoveryGuide}
         />

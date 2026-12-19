@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Building2,
   CheckSquare,
   Clock,
   ExternalLink,
@@ -10,8 +11,38 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { OFFICIAL_BANK_HELPLINES } from "../data/bankHelplines";
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import type { AppLanguage } from "../i18n";
+
+const CHECKLIST_STORAGE_KEY = "kavachpay_recovery_checklist_v1";
+
+function loadChecklistState(): Record<number, boolean> {
+  try {
+    const raw = localStorage.getItem(CHECKLIST_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const safe: Record<number, boolean> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const idx = Number(k);
+      if (Number.isInteger(idx) && idx >= 0 && idx < 20 && typeof v === "boolean") {
+        safe[idx] = v;
+      }
+    }
+    return safe;
+  } catch {
+    return {};
+  }
+}
+
+function saveChecklistState(state: Record<number, boolean>): void {
+  try {
+    localStorage.setItem(CHECKLIST_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore private mode / storage quota restrictions
+  }
+}
 
 interface RecoveryGuideModalProps {
   open: boolean;
@@ -25,12 +56,38 @@ export function RecoveryGuideModal({
   language,
 }: RecoveryGuideModalProps) {
   const copy = RECOVERY_COPY[language];
-  const [checked, setChecked] = useState<Record<number, boolean>>({});
+  const [checked, setChecked] = useState<Record<number, boolean>>(() =>
+    loadChecklistState()
+  );
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return undefined;
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    requestAnimationFrame(() => closeBtnRef.current?.focus());
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     const prevOverflow = document.body.style.overflow;
@@ -38,8 +95,17 @@ export function RecoveryGuideModal({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = prevOverflow;
+      previouslyFocusedRef.current?.focus();
     };
   }, [open, onClose]);
+
+  const toggleChecklistItem = (idx: number) => {
+    setChecked((prev) => {
+      const next = { ...prev, [idx]: !prev[idx] };
+      saveChecklistState(next);
+      return next;
+    });
+  };
 
   if (!open) return null;
 
@@ -57,6 +123,7 @@ export function RecoveryGuideModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="w-full max-w-3xl max-h-[90vh] overflow-y-auto thin-scrollbar rounded-2xl bg-white shadow-2xl border border-slate-200 animate-fade-slide-up"
         onClick={(e) => e.stopPropagation()}
       >
@@ -80,6 +147,7 @@ export function RecoveryGuideModal({
           </div>
 
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label={copy.closeLabel}
@@ -104,7 +172,7 @@ export function RecoveryGuideModal({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 px-3 py-1.5 text-xs font-bold text-white transition shadow-xs"
               >
                 <PhoneCall className="h-3.5 w-3.5" />
-                <span>Call 1930 Now</span>
+                <span>{copy.callNow1930}</span>
               </a>
             </div>
             <ol className="space-y-2">
@@ -153,6 +221,59 @@ export function RecoveryGuideModal({
             </div>
           </section>
 
+          {/* Official Bank Fraud Helplines Directory */}
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-2 text-slate-900">
+              <Building2 className="h-4 w-4 text-indigo-700 shrink-0" />
+              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
+                {copy.bankHelplinesTitle}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {copy.bankHelplinesNote}
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {OFFICIAL_BANK_HELPLINES.map((entry) => (
+                <div
+                  key={entry.bank}
+                  className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      {entry.bank}
+                    </span>
+                    <a
+                      href={entry.officialUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-0.5 text-[10px] font-mono text-indigo-700 hover:underline shrink-0"
+                    >
+                      <span>{entry.officialHost}</span>
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                    <a
+                      href={`tel:${entry.fraudTel}`}
+                      className="inline-flex items-center gap-1 font-semibold text-rose-700 hover:underline"
+                    >
+                      <PhoneCall className="h-3 w-3 shrink-0" />
+                      <span>
+                        {copy.fraudLineLabel}: {entry.fraudNumber}
+                      </span>
+                    </a>
+                    <a
+                      href={`tel:${entry.generalTel}`}
+                      className="text-slate-600 hover:text-slate-900 hover:underline"
+                    >
+                      {copy.generalLineLabel}: {entry.generalNumber}
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
           {/* Evidence Checklist */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -176,9 +297,7 @@ export function RecoveryGuideModal({
                   <li key={idx}>
                     <button
                       type="button"
-                      onClick={() =>
-                        setChecked((prev) => ({ ...prev, [idx]: !prev[idx] }))
-                      }
+                      onClick={() => toggleChecklistItem(idx)}
                       aria-pressed={done}
                       className={`w-full text-left flex items-start gap-2.5 rounded-lg border px-3 py-2 text-xs sm:text-sm transition ${
                         done

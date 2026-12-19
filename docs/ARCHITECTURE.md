@@ -100,13 +100,17 @@ If a buffering proxy drops or breaks the SSE transport (non-HTTP network error),
 ### 3. Security Controls
 - **Prompt-injection isolation:** All user text and context are wrapped in `<UNTRUSTED_ARTIFACT>` / `<UNTRUSTED_CONTEXT>` tags; literal closing tags inside input are escaped (`_neutralize_delimiters`).
 - **No SSRF:** Submitted URLs are parsed locally and never fetched by the backend.
-- **Upload hardening:** Streaming read capped at `MAX_UPLOAD_BYTES` (5 MB), strict MIME allowlist + aliases, **magic-byte header verification** (PNG, JPEG, WEBP, PDF, WAV, MP3/ID3/frame-sync, WEBM, OGG, MP4/M4A), and filename sanitization.
+- **Upload hardening:** Streaming read capped at `MAX_UPLOAD_BYTES` (5 MB), strict MIME allowlist + `ftyp` major-brand checks (rejects `heic`/`avif`/`qt`), **magic-byte header verification**, image decompression-bomb dimension checks + pure-Python EXIF/metadata stripping, WAV/CBR MP3 duration check, and PDF page-count/JavaScript/hidden-URI inspection.
 - **Browser security headers:**
+  - `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`)
+  - `Strict-Transport-Security` (HTTPS / `X-Forwarded-Proto: https`)
+  - `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`
+  - `Cache-Control: no-store` on `/api/*` responses
   - `X-Content-Type-Options: nosniff`
   - `X-Frame-Options: DENY`
   - `Referrer-Policy: no-referrer`
   - `Permissions-Policy: camera=(), microphone=(self), geolocation=()` (enables same-origin voice dictation & recording while blocking camera and geolocation)
-- **Rate limiting:** Sliding-window per-IP limiter (`RATE_LIMIT_PER_MINUTE`, default `20`, reading `X-Forwarded-For` behind Cloud Run).
+- **Rate limiting:** Bounded LRU sliding-window per-IP limiter (`RATE_LIMIT_PER_MINUTE`, default `20`; `UPLOAD_RATE_LIMIT_PER_MINUTE`, default `10`), resolving the rightmost trusted `X-Forwarded-For` hop (`TRUSTED_PROXY_HOPS`, default `1`).
 - **Non-root container:** Runs as dedicated `appuser` with `exec uvicorn ... --proxy-headers --forwarded-allow-ips='*'`.
 - **Safe logging:** Logs token counts and metadata only — never user payloads, audio, or API keys.
 

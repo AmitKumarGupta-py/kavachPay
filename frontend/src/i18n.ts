@@ -131,6 +131,27 @@ export interface UiCopy {
   thinkExpand: string;
   thinkHide: string;
   thinkCopy: string;
+  footerTagline: string;
+  privacyModeLabel: string;
+  privacyModeOn: string;
+  shareAlert: string;
+  privacyUploadHint: string;
+  autoSpeakWarning: string;
+  recordingConsentNote: string;
+  noLocalVoiceWarning: string;
+  defangLinksToggle: string;
+  clearDetails: string;
+  utrHint: string;
+  qrDetectedLabel: string;
+  officialDomainBadge: string;
+  externalDomainBadge: string;
+  subjectLabel: string;
+  clipboardBlockedMsg: string;
+  removeLabel: string;
+  contextChips: string[];
+  vishingChips: string[];
+  fileContextPlaceholder: string;
+  audioContextPlaceholder: string;
 }
 
 export const UI_COPY: Record<AppLanguage, UiCopy> = {
@@ -272,6 +293,44 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     thinkExpand: "Click to expand",
     thinkHide: "Hide Thinking",
     thinkCopy: "Copy Thinking",
+    footerTagline:
+      "KavachPay AI — Decision-support triage only • Never share OTPs or enter UPI PIN to receive money",
+    privacyModeLabel: "Save History",
+    privacyModeOn: "Private Mode (No History)",
+    shareAlert: "Share Alert",
+    privacyUploadHint:
+      "Privacy tip: Blur OTPs, full card numbers, or Aadhaar digits before uploading screenshots.",
+    autoSpeakWarning:
+      "Avoid auto-speak in public or while a suspicious caller is still on the line.",
+    recordingConsentNote:
+      "Use recordings only to review suspicious calls; never share raw call audio publicly.",
+    noLocalVoiceWarning:
+      "Your browser may lack an installed voice for this language and could read text with a fallback accent.",
+    defangLinksToggle: "Defang links (hxxps://...[.]...)",
+    clearDetails: "Clear fields",
+    utrHint: "UPI UTR numbers are usually 12 digits — double-check before submitting.",
+    qrDetectedLabel: "QR Code Detected (offline scan)",
+    officialDomainBadge: "Official",
+    externalDomainBadge: "External",
+    subjectLabel: "Subject:",
+    clipboardBlockedMsg:
+      "Clipboard access was blocked by your browser — please select and copy the text below manually.",
+    removeLabel: "Remove",
+    contextChips: [
+      "WhatsApp message",
+      "SMS / KYC link",
+      "UPI QR or collect request",
+      "Vendor PDF invoice",
+    ],
+    vishingChips: [
+      "Caller claiming Police / CBI / TRAI",
+      "Caller claiming Bank KYC / Fraud Dept",
+      "Automated IVR 'Press 1' call",
+      "Urgent relative emergency call",
+    ],
+    fileContextPlaceholder: "e.g., Received on WhatsApp claiming electricity disconnection notice",
+    audioContextPlaceholder:
+      "e.g., Unknown +91 number claiming Mumbai Police digital arrest on WhatsApp call",
   },
   hi: {
     subtitle: "UPI, फ़िशिंग और इनवॉइस धोखाधड़ी सुरक्षा कवच",
@@ -404,6 +463,38 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     thinkExpand: "देखने के लिए क्लिक करें",
     thinkHide: "सोच छिपाएं",
     thinkCopy: "कॉपी करें",
+    footerTagline:
+      "KavachPay AI — केवल प्रारंभिक जांच सहायक • OTP साझा न करें और पैसे पाने हेतु UPI PIN न डालें",
+    privacyModeLabel: "इतिहास सहेजें",
+    privacyModeOn: "प्राइवेट मोड (इतिहास बंद)",
+    shareAlert: "अलर्ट शेयर करें",
+    privacyUploadHint:
+      "गोपनीयता सुझाव: अपलोड से पहले OTP, पूरा कार्ड नंबर या आधार अंक धुंधले कर दें।",
+    autoSpeakWarning:
+      "सार्वजनिक स्थान पर या संदिग्ध कॉल के दौरान ऑटो-स्पीक बंद रखें।",
+    recordingConsentNote:
+      "कॉल रिकॉर्डिंग केवल जांच के लिए रखें; इसे सार्वजनिक रूप से साझा न करें।",
+    noLocalVoiceWarning:
+      "आपके ब्राउज़र में इस भाषा की आवाज़ उपलब्ध नहीं है; दूसरी आवाज़ से पढ़ा जा सकता है।",
+    defangLinksToggle: "लिंक सुरक्षित (defang) करें",
+    clearDetails: "फ़ील्ड साफ़ करें",
+    utrHint: "UPI UTR नंबर सामान्यतः 12 अंकों का होता है — भेजने से पहले जांच लें।",
+    qrDetectedLabel: "QR कोड पढ़ा गया (ऑफ़लाइन स्कैन)",
+    officialDomainBadge: "आधिकारिक",
+    externalDomainBadge: "बाहरी",
+    subjectLabel: "विषय:",
+    clipboardBlockedMsg:
+      "ब्राउज़र ने क्लिपबोर्ड रोक दिया है — कृपया नीचे दिया गया टेक्स्ट स्वयं कॉपी करें।",
+    removeLabel: "हटाएं",
+    contextChips: ["WhatsApp संदेश", "SMS / KYC लिंक", "UPI QR / कलेक्ट अनुरोध", "वेंडर PDF बिल"],
+    vishingChips: [
+      "पुलिस / CBI / TRAI बनकर कॉल",
+      "बैंक KYC / फ्रॉड विभाग बनकर कॉल",
+      "ऑटोमेटेड IVR '1 दबाएं' कॉल",
+      "रिश्तेदार की आपातकालीन कॉल",
+    ],
+    fileContextPlaceholder: "उदा.: WhatsApp पर बिजली कटने का नोटिस मिला",
+    audioContextPlaceholder: "उदा.: अज्ञात +91 नंबर से मुंबई पुलिस डिजिटल अरेस्ट का कॉल",
   },
   mr: {
     subtitle: "UPI, फिशिंग आणि इन्व्हॉइस फसवणूक संरक्षण कवच",
@@ -535,6 +626,38 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     thinkExpand: "विस्तारासाठी क्लिक करा",
     thinkHide: "लपवा",
     thinkCopy: "कॉपी करा",
+    footerTagline:
+      "KavachPay AI — केवळ प्राथमिक तपासणी सहाय्यक • OTP देऊ नका व पैसे घेण्यासाठी UPI PIN टाकू नका",
+    privacyModeLabel: "इतिहास जतन करा",
+    privacyModeOn: "खाजगी मोड (इतिहास बंद)",
+    shareAlert: "अलर्ट शेअर करा",
+    privacyUploadHint:
+      "गोपनीयता सूचना: अपलोड करण्यापूर्वी OTP, कार्ड क्रमांक किंवा आधार अंक लपवा.",
+    autoSpeakWarning:
+      "सार्वजनिक ठिकाणी किंवा संशयास्पद कॉल सुरू असताना ऑटो-स्पीक बंद ठेवा.",
+    recordingConsentNote:
+      "कॉल रेकॉर्डिंग फक्त तपासासाठी वापरा; सार्वजनिकरीत्या शेअर करू नका.",
+    noLocalVoiceWarning:
+      "या भाषेचा आवाज ब्राउझरमध्ये उपलब्ध नाही; पर्यायी आवाजात वाचले जाऊ शकते.",
+    defangLinksToggle: "लिंक सुरक्षित (defang) करा",
+    clearDetails: "माहिती साफ करा",
+    utrHint: "UPI UTR क्रमांक साधारणपणे 12 अंकी असतो — पुन्हा तपासा.",
+    qrDetectedLabel: "QR कोड आढळला (ऑफलाइन स्कॅन)",
+    officialDomainBadge: "अधिकृत",
+    externalDomainBadge: "बाह्य",
+    subjectLabel: "विषय:",
+    clipboardBlockedMsg:
+      "ब्राउझरने क्लिपबोर्ड अडवला आहे — कृपया खालील मजकूर स्वतः कॉपी करा.",
+    removeLabel: "काढा",
+    contextChips: ["WhatsApp संदेश", "SMS / KYC लिंक", "UPI QR / कलेक्ट विनंती", "व्हेंडर PDF बिल"],
+    vishingChips: [
+      "पोलीस / CBI / TRAI म्हणून कॉल",
+      "बँक KYC / फ्रॉड विभाग कॉल",
+      "IVR '1 दाबा' कॉल",
+      "नातेवाईकाचा आपत्कालीन कॉल",
+    ],
+    fileContextPlaceholder: "उदा.: WhatsApp वर वीज जोडणी तोडण्याची नोटीस",
+    audioContextPlaceholder: "उदा.: अज्ञात +91 नंबरवरून डिजिटल अरेस्टची धमकी",
   },
   ta: {
     subtitle: "UPI, ஃபிஷிங் & பில் மோசடி பாதுகாப்பு கவசம்",
@@ -666,6 +789,38 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     thinkExpand: "விரிவாக்க கிளிக் செய்க",
     thinkHide: "மறை",
     thinkCopy: "நகலெடு",
+    footerTagline:
+      "KavachPay AI — முதற்கட்ட ஆய்வு உதவி மட்டுமே • OTP பகிராதீர்கள், பணம் பெற UPI PIN உள்ளிடாதீர்கள்",
+    privacyModeLabel: "வரலாறு சேமி",
+    privacyModeOn: "தனியுரிமை முறை",
+    shareAlert: "எச்சரிக்கையைப் பகிர்",
+    privacyUploadHint:
+      "தனியுரிமை குறிப்பு: பதிவேற்றும் முன் OTP, அட்டை எண், ஆதார் எண்களை மறைக்கவும்.",
+    autoSpeakWarning:
+      "பொது இடங்களிலோ அழைப்பின்போதோ தானாக வாசிப்பதைத் தவிர்க்கவும்.",
+    recordingConsentNote:
+      "அழைப்புப் பதிவுகளை ஆய்வுக்கு மட்டுமே பயன்படுத்தவும்; பொதுவில் பகிர வேண்டாம்.",
+    noLocalVoiceWarning:
+      "இந்த மொழிக்கான குரல் உங்கள் உலாவியில் இல்லாததால் மாற்றுக் குரலில் வாசிக்கப்படலாம்.",
+    defangLinksToggle: "இணைப்புகளைப் பாதுகாப்பாக (defang) மாற்று",
+    clearDetails: "அழி",
+    utrHint: "UPI UTR எண் பொதுவாக 12 இலக்கமாக இருக்கும் — சரிபார்க்கவும்.",
+    qrDetectedLabel: "QR குறியீடு கண்டறியப்பட்டது (ஆஃப்லைன்)",
+    officialDomainBadge: "அதிகாரப்பூர்வ",
+    externalDomainBadge: "வெளி இணைப்பு",
+    subjectLabel: "பொருள்:",
+    clipboardBlockedMsg:
+      "கிளிப்போர்ட் தடுக்கப்பட்டது — கீழே உள்ள உரையை நீங்களே நகலெடுக்கவும்.",
+    removeLabel: "நீக்கு",
+    contextChips: ["WhatsApp செய்தி", "SMS / KYC இணைப்பு", "UPI QR கோரிக்கை", "PDF பில்"],
+    vishingChips: [
+      "போலீஸ் / CBI / TRAI அழைப்பு",
+      "வங்கி KYC / மோசடி பிரிவு",
+      "IVR '1 அழுத்துக' அழைப்பு",
+      "உறவினர் அவசர அழைப்பு",
+    ],
+    fileContextPlaceholder: "எ.கா.: WhatsApp-இல் வந்த மின் இணைப்பு துண்டிப்பு செய்தி",
+    audioContextPlaceholder: "எ.கா.: தெரியாத எண்ணில் இருந்து டிஜிட்டல் அரெஸ்ட் அழைப்பு",
   },
   te: {
     subtitle: "UPI, ఫిషింగ్ & ఇన్‌వాయిస్ మోస రక్షణ కవచం",
@@ -797,6 +952,38 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     thinkExpand: "చూడటానికి క్లిక్ చేయండి",
     thinkHide: "దాచు",
     thinkCopy: "కాపీ",
+    footerTagline:
+      "KavachPay AI — ప్రాథమిక సహాయం మాత్రమే • OTP పంచుకోకండి, డబ్బు కోసం UPI PIN నమోదు చేయకండి",
+    privacyModeLabel: "చరిత్ర సేవ్ చేయి",
+    privacyModeOn: "ప్రైవేట్ మోడ్",
+    shareAlert: "అలర్ట్ షేర్ చేయి",
+    privacyUploadHint:
+      "గోప్యత సూచన: అప్‌లోడ్ ముందు OTP, కార్డ్ నంబర్, ఆధార్ అంకెలను మసకబారండి.",
+    autoSpeakWarning:
+      "బహిరంగ ప్రదేశాలలో లేదా కాల్‌లో ఉన్నప్పుడు ఆటో-స్పీక్ వాడకండి.",
+    recordingConsentNote:
+      "కాల్ రికార్డింగ్‌లను తనిఖీకి మాత్రమే వాడండి; బహిరంగంగా షేర్ చేయకండి.",
+    noLocalVoiceWarning:
+      "మీ బ్రౌజర్‌లో ఈ భాషా వాయిస్ లేదు; వేరే స్వరంతో చదవవచ్చు.",
+    defangLinksToggle: "లింకులను సురక్షితంగా (defang) మార్చు",
+    clearDetails: "ఖాళీ చేయి",
+    utrHint: "UPI UTR సంఖ్య సాధారణంగా 12 అంకెలు — సరిచూసుకోండి.",
+    qrDetectedLabel: "QR కోడ్ గుర్తించబడింది (ఆఫ్‌లైన్)",
+    officialDomainBadge: "అధికారిక",
+    externalDomainBadge: "బాహ్య లింక్",
+    subjectLabel: "విషయం:",
+    clipboardBlockedMsg:
+      "క్లిప్‌బోర్డ్ అనుమతి నిలిపివేయబడింది — దయచేసి క్రింది టెక్స్ట్‌ను మాన్యువల్‌గా కాపీ చేయండి.",
+    removeLabel: "తొలగించు",
+    contextChips: ["WhatsApp సందేశం", "SMS / KYC లింక్", "UPI QR అభ్యర్థన", "PDF బిల్"],
+    vishingChips: [
+      "పోలీస్ / CBI / TRAI కాల్",
+      "బ్యాంక్ KYC / ఫ్రాడ్ విభాగం",
+      "IVR '1 నొక్కండి' కాల్",
+      "బంధువుల అత్యవసర కాల్",
+    ],
+    fileContextPlaceholder: "ఉదా.: WhatsApp లో వచ్చిన విద్యుత్ బిల్ నోటీసు",
+    audioContextPlaceholder: "ఉదా.: తెలియని నంబర్ నుండి డిజిటల్ అరెస్ట్ కాల్",
   },
   bn: {
     subtitle: "UPI, ফিশিং ও ইনভয়েস জালিয়াতি সুরক্ষা কবচ",
@@ -928,5 +1115,37 @@ export const UI_COPY: Record<AppLanguage, UiCopy> = {
     thinkExpand: "দেখতে ক্লিক করুন",
     thinkHide: "লুকান",
     thinkCopy: "কপি",
+    footerTagline:
+      "KavachPay AI — কেবল প্রাথমিক যাচাই সহায়ক • OTP দেবেন না এবং টাকা পেতে UPI PIN দেবেন না",
+    privacyModeLabel: "ইতিহাস সংরক্ষণ",
+    privacyModeOn: "প্রাইভেট মোড",
+    shareAlert: "অ্যালার্ট শেয়ার করুন",
+    privacyUploadHint:
+      "গোপনীয়তা পরামর্শ: আপলোডের আগে OTP, কার্ড নম্বর বা আধার সংখ্যা ঝাপসা করে দিন।",
+    autoSpeakWarning:
+      "জনসমক্ষে বা সন্দেহজনক কলের সময় অটো-স্পিক ব্যবহার করবেন না।",
+    recordingConsentNote:
+      "কল রেকর্ডিং কেবল যাচাইয়ের জন্য রাখুন; প্রকাশ্যে শেয়ার করবেন না।",
+    noLocalVoiceWarning:
+      "আপনার ব্রাউজারে এই ভাষার ভয়েস নাও থাকতে পারে; অন্য ভয়েসে পড়া হতে পারে।",
+    defangLinksToggle: "লিঙ্ক নিরাপদ (defang) করুন",
+    clearDetails: "মুছে ফেলুন",
+    utrHint: "UPI UTR নম্বর সাধারণত ১২ অঙ্কের হয় — জমা দেওয়ার আগে মিলিয়ে নিন।",
+    qrDetectedLabel: "QR কোড শনাক্ত হয়েছে (অফলাইন)",
+    officialDomainBadge: "অফিসিয়াল",
+    externalDomainBadge: "বাহ্যিক লিঙ্ক",
+    subjectLabel: "বিষয়:",
+    clipboardBlockedMsg:
+      "ক্লিপবোর্ড ব্লক করা হয়েছে — দয়া করে নিচের টেক্সট নিজে কপি করুন।",
+    removeLabel: "সরান",
+    contextChips: ["WhatsApp বার্তা", "SMS / KYC লিঙ্ক", "UPI QR অনুরোধ", "PDF ইনভয়েস"],
+    vishingChips: [
+      "পুলিশ / CBI / TRAI কল",
+      "ব্যাংক KYC / ফ্রড বিভাগ",
+      "IVR '1 চাপুন' কল",
+      "আত্মীয়ের জরুরি কল",
+    ],
+    fileContextPlaceholder: "যেমন: WhatsApp-এ পাওয়া বিদ্যুৎ সংযোগ বিচ্ছিন্নের বার্তা",
+    audioContextPlaceholder: "যেমন: অজানা নম্বর থেকে ডিজিটাল অ্যারেস্ট কল",
   },
 };

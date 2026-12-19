@@ -1,5 +1,6 @@
 """Combines Gemini evidence, deterministic rules, grounding, and 1930 draft into AnalysisResponse."""
 
+from collections.abc import Iterable
 from typing import Literal
 import uuid
 
@@ -13,7 +14,7 @@ from app.i18n import (
     localize_safe_signals,
     normalize_language,
 )
-from app.rules_engine import evaluate_rules
+from app.rules_engine import evaluate_rules, extract_deterministic_artifacts
 from app.schemas import (
     AnalysisResponse,
     ExtractedEvidence,
@@ -116,15 +117,22 @@ def build_report_draft(
     risk_category: Literal["HIGH_RISK", "VERIFY_INDEPENDENTLY", "SAFE_LOOKING"],
     evidence: ExtractedEvidence,
     indicators: list[RuleIndicator],
+    *,
+    merged_urls: list[str] | None = None,
+    merged_upis: list[str] | None = None,
+    merged_phones: list[str] | None = None,
 ) -> IncidentReportDraft | None:
-    """Create a 1930 / cybercrime.gov.in draft summary for risky or unverified cases."""
+    """Create a 1930 / cybercrime.gov.in draft summary merging Gemini and regex artifacts."""
     if risk_category == "SAFE_LOOKING":
         return None
 
     org = evidence.claimed_organization or "Unknown / Unverified Entity"
-    urls = ", ".join(evidence.urls_found) if evidence.urls_found else "None observed"
-    upis = ", ".join(evidence.upi_ids_found) if evidence.upi_ids_found else "None observed"
-    phones = ", ".join(evidence.phone_numbers_found) if evidence.phone_numbers_found else "None observed"
+    url_list = merged_urls if merged_urls is not None else evidence.urls_found
+    upi_list = merged_upis if merged_upis is not None else evidence.upi_ids_found
+    phone_list = merged_phones if merged_phones is not None else evidence.phone_numbers_found
+    urls = ", ".join(url_list) if url_list else "None observed"
+    upis = ", ".join(upi_list) if upi_list else "None observed"
+    phones = ", ".join(phone_list) if phone_list else "None observed"
     indicator_lines = "\n".join(
         f"- [{ind.severity.upper()}] {ind.title}: {ind.evidence}"
         for ind in indicators
@@ -161,18 +169,37 @@ def build_analysis_response(
     status: Literal["completed", "partial_fallback"] = "completed",
     agent_thinking: str | None = None,
     language: str = "en",
+    extra_urls: Iterable[str] = (),
+    pdf_suspicious_actions: Iterable[str] = (),
 ) -> AnalysisResponse:
     """Assemble final AnalysisResponse with full transparent decision trace and localization."""
     lang = normalize_language(language)
+    extra_url_list = list(extra_urls)
+    pdf_action_list = list(pdf_suspicious_actions)
     raw_indicators, raw_safe_signals, invoice_audit = evaluate_rules(
-        evidence, raw_text=raw_text
+        evidence,
+        raw_text=raw_text,
+        extra_urls=extra_url_list,
+        pdf_suspicious_actions=pdf_action_list,
     )
     risk_category, raw_heuristic_label, derivation_reason = derive_risk_category(
         raw_indicators, evidence
     )
     codes = {ind.code for ind in raw_indicators}
+    merged_urls, merged_upis, merged_phones = extract_deterministic_artifacts(
+        evidence,
+        raw_text,
+        extra_urls=extra_url_list,
+    )
     raw_recommended_actions = build_recommended_actions(risk_category, raw_indicators)
-    raw_report_draft = build_report_draft(risk_category, evidence, raw_indicators)
+    raw_report_draft = build_report_draft(
+        risk_category,
+        evidence,
+        raw_indicators,
+        merged_urls=merged_urls,
+        merged_upis=merged_upis,
+        merged_phones=merged_phones,
+    )
 
     indicators = localize_indicators(raw_indicators, lang)
     safe_signals = localize_safe_signals(raw_safe_signals, lang)
@@ -183,13 +210,9 @@ def build_analysis_response(
     disclaimer = get_disclaimer(lang, SAFETY_DISCLAIMER)
 
     org = evidence.claimed_organization or "Unknown / Unverified Entity"
-    urls = ", ".join(evidence.urls_found) if evidence.urls_found else "None observed"
-    upis = ", ".join(evidence.upi_ids_found) if evidence.upi_ids_found else "None observed"
-    phones = (
-        ", ".join(evidence.phone_numbers_found)
-        if evidence.phone_numbers_found
-        else "None observed"
-    )
+    urls = ", ".join(merged_urls) if merged_urls else "None observed"
+    upis = ", ".join(merged_upis) if merged_upis else "None observed"
+    phones = ", ".join(merged_phones) if merged_phones else "None observed"
     indicator_lines = (
         "\n".join(
             f"- [{ind.severity.upper()}] {ind.title}: {ind.evidence}"

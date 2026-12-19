@@ -34,6 +34,17 @@ export interface RecoveryCopy {
   rbiLinkLabel: string;
   openFullGuide: string;
   draftSectionHeader: string;
+  callNow1930: string;
+  bankHelplinesTitle: string;
+  bankHelplinesNote: string;
+  fraudLineLabel: string;
+  generalLineLabel: string;
+  draftFieldLabels: {
+    utr: string;
+    amount: string;
+    date: string;
+    bank: string;
+  };
 }
 
 const SHARED_PORTALS_EN: RecoveryPortal[] = [
@@ -119,6 +130,18 @@ export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
     rbiLinkLabel: "RBI Ombudsman (30d)",
     openFullGuide: "Full Recovery Steps",
     draftSectionHeader: "Victim Transaction Details (Self-Reported)",
+    callNow1930: "Call 1930 Now",
+    bankHelplinesTitle: "Official 24×7 Bank Fraud Helplines (India)",
+    bankHelplinesNote:
+      "Avoid Googling customer-care numbers during an emergency — fake helpline ads are a common scam. Always use numbers below or on the back of your card.",
+    fraudLineLabel: "Fraud / Report",
+    generalLineLabel: "24×7 Care",
+    draftFieldLabels: {
+      utr: "UTR / Ref No.",
+      amount: "Amount Lost",
+      date: "Date & Time",
+      bank: "Victim Bank / UPI App",
+    },
   },
   hi: {
     triggerLabel: "ठगी हो गई?",
@@ -170,6 +193,18 @@ export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
     rbiLinkLabel: "RBI लोकपाल (30 दिन)",
     openFullGuide: "पूरी रिकवरी गाइड",
     draftSectionHeader: "पीड़ित का लेन-देन विवरण",
+    callNow1930: "अभी 1930 कॉल करें",
+    bankHelplinesTitle: "आधिकारिक 24×7 बैंक फ्रॉड हेल्पलाइन (भारत)",
+    bankHelplinesNote:
+      "आपात स्थिति में गूगल पर कस्टमर केयर नंबर न खोजें — नकली विज्ञापन एक आम ठगी हैं। नीचे दिए गए या कार्ड के पीछे लिखे नंबर ही उपयोग करें।",
+    fraudLineLabel: "फ्रॉड / रिपोर्ट",
+    generalLineLabel: "24×7 सेवा",
+    draftFieldLabels: {
+      utr: "UTR / Ref नंबर",
+      amount: "खोई राशि",
+      date: "तारीख और समय",
+      bank: "बैंक / UPI ऐप",
+    },
   },
   mr: {
     triggerLabel: "फसवणूक झाली?",
@@ -221,6 +256,18 @@ export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
     rbiLinkLabel: "RBI लोकपाल (30 दिवस)",
     openFullGuide: "पूर्ण रिकव्हरी गाइड",
     draftSectionHeader: "पीडिताचा व्यवहार तपशील",
+    callNow1930: "आत्ताच 1930 कॉल करा",
+    bankHelplinesTitle: "अधिकृत 24×7 बँक फ्रॉड हेल्पलाइन (भारत)",
+    bankHelplinesNote:
+      "घाईत गूगलवर कस्टमर केअर नंबर शोधू नका — बनावट जाहिराती फसव्या असतात. खालील किंवा कार्डच्या मागील अधिकृत नंबरच वापरा.",
+    fraudLineLabel: "फ्रॉड / तक्रार",
+    generalLineLabel: "24×7 मदत",
+    draftFieldLabels: {
+      utr: "UTR / Ref क्रमांक",
+      amount: "गेलेली रक्कम",
+      date: "तारीख व वेळ",
+      bank: "बँक / UPI अ‍ॅप",
+    },
   },
   ta: {
     triggerLabel: "ஏமாற்றப்பட்டீர்களா?",
@@ -272,6 +319,18 @@ export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
     rbiLinkLabel: "RBI Ombudsman (30நா)",
     openFullGuide: "முழு மீட்பு வழிகாட்டி",
     draftSectionHeader: "பாதிக்கப்பட்டோர் பரிவர்த்தனை விவரம்",
+    callNow1930: "உடனே 1930 அழைக்கவும்",
+    bankHelplinesTitle: "அதிகாரப்பூர்வ 24×7 வங்கி மோசடி உதவி எண்கள்",
+    bankHelplinesNote:
+      "அவசரத்தில் Google-இல் உதவி எண்களைத் தேட வேண்டாம் — போலி எண்கள் அதிகம். கீழே உள்ள அல்லது கார்டு பின்புற எண்களை மட்டுமே அழைக்கவும்.",
+    fraudLineLabel: "மோசடி புகார்",
+    generalLineLabel: "24×7 உதவி",
+    draftFieldLabels: {
+      utr: "UTR / Ref எண்",
+      amount: "இழந்த தொகை",
+      date: "தேதி & நேரம்",
+      bank: "வங்கி / UPI செயலி",
+    },
   },
   te: {
     triggerLabel: "మోసపోయారా?",
@@ -323,6 +382,18 @@ export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
     rbiLinkLabel: "RBI Ombudsman (30రో)",
     openFullGuide: "పూర్తి రికవరీ గైడ్",
     draftSectionHeader: "బాధితుడి లావాదేవీ వివరాలు",
+    callNow1930: "ఇప్పుడే 1930 కాల్ చేయండి",
+    bankHelplinesTitle: "అధికారిక 24×7 బ్యాంక్ ఫ్రాడ్ హెల్ప్‌లైన్లు",
+    bankHelplinesNote:
+      "అత్యవసర సమయాల్లో Google లో కస్టమర్ కేర్ నంబర్లు వెతకవద్దు — నకిలీ నంబర్లు ఉంటాయి. క్రింది లేదా కార్డు వెనుక ఉన్న నంబర్లనే వాడండి.",
+    fraudLineLabel: "ఫ్రాడ్ రిపోర్ట్",
+    generalLineLabel: "24×7 సేవ",
+    draftFieldLabels: {
+      utr: "UTR / Ref సంఖ్య",
+      amount: "పోయిన మొత్తం",
+      date: "తేదీ & సమయం",
+      bank: "బ్యాంక్ / UPI యాప్",
+    },
   },
   bn: {
     triggerLabel: "প্রতারিত হয়েছেন?",
@@ -374,5 +445,17 @@ export const RECOVERY_COPY: Record<AppLanguage, RecoveryCopy> = {
     rbiLinkLabel: "RBI Ombudsman (৩০দিন)",
     openFullGuide: "সম্পূর্ণ রিকভারি গাইড",
     draftSectionHeader: "ভুক্তভোগীর লেনদেনের বিবরণ",
+    callNow1930: "এখনই 1930 কল করুন",
+    bankHelplinesTitle: "অফিসিয়াল ২৪×৭ ব্যাংক ফ্রড হেল্পলাইন (ভারত)",
+    bankHelplinesNote:
+      "জরুরি মুহূর্তে Google-এ কাস্টমার কেয়ার নম্বর খুঁজবেন না — ভুয়া বিজ্ঞাপন থাকে। নিচের বা কার্ডের পেছনের আসল নম্বরই ব্যবহার করুন।",
+    fraudLineLabel: "ফ্রড রিপোর্ট",
+    generalLineLabel: "২৪×৭ সেবা",
+    draftFieldLabels: {
+      utr: "UTR / Ref নম্বর",
+      amount: "ক্ষতিগ্রস্ত অর্থ",
+      date: "তারিখ ও সময়",
+      bank: "ব্যাংক / UPI অ্যাপ",
+    },
   },
 };

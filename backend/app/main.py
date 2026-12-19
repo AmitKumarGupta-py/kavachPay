@@ -1,16 +1,15 @@
 """FastAPI application entrypoint, security middleware, rate limiting, and SPA serving."""
 
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from collections.abc import AsyncIterator
 import json
-from pathlib import Path
 import threading
 import time
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
@@ -20,13 +19,14 @@ from app.grounding import verify_with_grounding
 from app.i18n import (
     get_fallback_summary,
     get_fallback_uncertainty,
+    get_fallback_verification_summary,
     normalize_language,
 )
 from app.logging_config import logger
 from app.normalizer import normalize_text
 from app.rules_engine import build_fallback_evidence
 from app.schemas import AnalysisResponse, ExtractedEvidence, TextAnalysisRequest, VerificationResult
-from app.validators import validate_text_input, validate_uploaded_file
+from app.validators import inspect_pdf_security, validate_text_input, validate_uploaded_file
 
 app = FastAPI(
     title="KavachPay AI",
@@ -45,34 +45,104 @@ if _cors_origins:
         allow_headers=["Content-Type"],
     )
 
-_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_MAX_RATE_BUCKET_KEYS = 4096
+_RATE_BUCKETS: OrderedDict[str, deque[float]] = OrderedDict()
 _RATE_LOCK = threading.Lock()
+_LAST_EVICTION = 0.0
+
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "font-src 'self' data:; "
+    "object-src 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'"
+)
 
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
-    """Attach standard security headers to every HTTP response."""
+    """Attach standard security headers, CSP, HSTS (on HTTPS), and no-store on API payloads."""
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
-    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(self), geolocation=()"
+    )
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
+
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    if get_settings().ENABLE_HSTS and (
+        request.url.scheme == "https" or forwarded_proto == "https"
+    ):
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store, no-cache, must-revalidate")
+        response.headers.setdefault("Pragma", "no-cache")
     return response
 
 
-def _check_rate_limit(request: Request, settings: Settings) -> None:
-    """Simple per-IP sliding-window rate limiter to protect Gemini quota on Cloud Run."""
-    limit = settings.RATE_LIMIT_PER_MINUTE
+def _resolve_client_ip(request: Request, trusted_proxy_hops: int) -> str:
+    """Resolve client IP from rightmost trusted X-Forwarded-For hop to resist header spoofing."""
+    xff = request.headers.get("x-forwarded-for", "")
+    if xff and trusted_proxy_hops > 0:
+        hops = [part.strip() for part in xff.split(",") if part.strip()]
+        if hops:
+            idx = max(0, len(hops) - trusted_proxy_hops)
+            return hops[idx]
+    return request.client.host if request.client else "unknown"
+
+
+def _evict_stale_buckets(now: float, window_start: float) -> None:
+    global _LAST_EVICTION
+    if now - _LAST_EVICTION < 30.0 and len(_RATE_BUCKETS) < _MAX_RATE_BUCKET_KEYS:
+        return
+    _LAST_EVICTION = now
+    stale_keys = [
+        key for key, dq in _RATE_BUCKETS.items() if not dq or dq[-1] <= window_start
+    ]
+    for key in stale_keys:
+        _RATE_BUCKETS.pop(key, None)
+    while len(_RATE_BUCKETS) >= _MAX_RATE_BUCKET_KEYS:
+        _RATE_BUCKETS.popitem(last=False)
+
+
+def _check_rate_limit(
+    request: Request,
+    settings: Settings,
+    *,
+    scope: str = "general",
+    custom_limit: int | None = None,
+) -> None:
+    """Bounded per-IP sliding-window rate limiter protecting Gemini quota."""
+    if settings.RATE_LIMIT_PER_MINUTE <= 0:
+        return
+    limit = settings.RATE_LIMIT_PER_MINUTE if custom_limit is None else custom_limit
     if limit <= 0:
         return
-    client_ip = (
-        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        or (request.client.host if request.client else "unknown")
-    )
+    client_ip = _resolve_client_ip(request, settings.TRUSTED_PROXY_HOPS)
+    bucket_key = f"{scope}:{client_ip}"
     now = time.monotonic()
     window_start = now - 60.0
     with _RATE_LOCK:
-        bucket = _RATE_BUCKETS[client_ip]
+        _evict_stale_buckets(now, window_start)
+        bucket = _RATE_BUCKETS.get(bucket_key)
+        if bucket is None:
+            bucket = deque()
+            _RATE_BUCKETS[bucket_key] = bucket
+        else:
+            _RATE_BUCKETS.move_to_end(bucket_key)
         while bucket and bucket[0] <= window_start:
             bucket.popleft()
         if len(bucket) >= limit:
@@ -92,12 +162,39 @@ def get_gemini_service(
 
 @app.get("/health")
 async def health_check(settings: Settings = Depends(get_settings)) -> dict[str, object]:
-    """Readiness/liveness probe returning model and API key configuration status."""
+    """Backwards-compatible health probe returning model, API-key status, and safe input limits."""
     return {
         "status": "ok",
         "model": settings.GEMINI_MODEL,
         "api_key_configured": bool(settings.GEMINI_API_KEY.strip()),
+        "max_text_chars": settings.MAX_TEXT_CHARS,
+        "max_upload_bytes": settings.MAX_UPLOAD_BYTES,
+        "max_audio_duration_seconds": settings.MAX_AUDIO_DURATION_SECONDS,
     }
+
+
+@app.get("/health/live")
+async def liveness_probe() -> dict[str, str]:
+    """Process liveness probe (does not fail on missing optional runtime config)."""
+    return {"status": "alive"}
+
+
+@app.get("/health/ready")
+async def readiness_probe(settings: Settings = Depends(get_settings)) -> JSONResponse:
+    """Readiness probe returning 503 if GEMINI_API_KEY is not configured."""
+    if not settings.GEMINI_API_KEY.strip():
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "not_ready", "api_key_configured": False},
+        )
+    return JSONResponse(
+        status_code=status.HTTP_200_OK,
+        content={
+            "status": "ready",
+            "model": settings.GEMINI_MODEL,
+            "api_key_configured": True,
+        },
+    )
 
 
 def _build_text_fallback_response(
@@ -120,7 +217,10 @@ def _build_text_fallback_response(
     verification = VerificationResult(
         performed=False,
         status="unavailable",
-        summary="Live web verification skipped while AI extraction is temporarily unavailable.",
+        summary=get_fallback_verification_summary(
+            lang,
+            "Live web verification skipped while AI extraction is temporarily unavailable.",
+        ),
         sources=[],
     )
     return build_analysis_response(
@@ -191,10 +291,24 @@ async def analyze_file(
     gemini_service: GeminiExtractionService = Depends(get_gemini_service),
 ) -> AnalysisResponse:
     """Analyze uploaded screenshot (PNG/JPEG/WEBP), PDF invoice, or audio call recording."""
-    _check_rate_limit(request, settings)
+    _check_rate_limit(
+        request,
+        settings,
+        scope="upload",
+        custom_limit=settings.UPLOAD_RATE_LIMIT_PER_MINUTE,
+    )
     lang = normalize_language(language)
     file_bytes, detected_mime, filename = await validate_uploaded_file(
-        file, settings.MAX_UPLOAD_BYTES
+        file,
+        settings.MAX_UPLOAD_BYTES,
+        max_image_dimension=settings.MAX_IMAGE_DIMENSION,
+        max_image_pixels=settings.MAX_IMAGE_PIXELS,
+        max_audio_duration_seconds=settings.MAX_AUDIO_DURATION_SECONDS,
+    )
+    pdf_inspection = (
+        inspect_pdf_security(file_bytes, max_pages=settings.MAX_PDF_PAGES)
+        if detected_mime == "application/pdf"
+        else None
     )
     normalized_context = normalize_text(context)
     if len(normalized_context) > settings.MAX_TEXT_CHARS:
@@ -218,12 +332,15 @@ async def analyze_file(
         evidence=evidence,
         settings=settings,
     )
+    pdf_uris = pdf_inspection.extracted_uris if pdf_inspection else []
+    pdf_actions = pdf_inspection.suspicious_actions if pdf_inspection else []
     raw_evidence_text = "\n".join(
         part
         for part in [
             normalized_context,
             evidence.transcript_excerpt or "",
             *evidence.evidence_spans,
+            *pdf_uris,
         ]
         if part
     )
@@ -235,6 +352,8 @@ async def analyze_file(
         settings=settings,
         agent_thinking=agent_thinking,
         language=lang,
+        extra_urls=pdf_uris,
+        pdf_suspicious_actions=pdf_actions,
     )
 
 
@@ -252,6 +371,8 @@ async def _stream_triage_events(
     settings: Settings,
     fallback_text: str | None = None,
     language: str = "en",
+    extra_urls: list[str] | None = None,
+    pdf_suspicious_actions: list[str] | None = None,
 ) -> AsyncIterator[str]:
     yield _format_sse(
         "status",
@@ -304,6 +425,8 @@ async def _stream_triage_events(
             status=response_status,
             agent_thinking=agent_thinking,
             language=language,
+            extra_urls=extra_urls or (),
+            pdf_suspicious_actions=pdf_suspicious_actions or (),
         )
         yield _format_sse("result", response.model_dump())
     except HTTPException as exc:
@@ -362,7 +485,7 @@ async def analyze_text_stream(
         ),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-store, no-cache",
             "X-Accel-Buffering": "no",
         },
     )
@@ -379,11 +502,27 @@ async def analyze_file_stream(
     gemini_service: GeminiExtractionService = Depends(get_gemini_service),
 ) -> StreamingResponse:
     """Stream live Gemini thinking chunks followed by final AnalysisResponse for file/audio uploads."""
-    _check_rate_limit(request, settings)
+    _check_rate_limit(
+        request,
+        settings,
+        scope="upload",
+        custom_limit=settings.UPLOAD_RATE_LIMIT_PER_MINUTE,
+    )
     lang = normalize_language(language)
     file_bytes, detected_mime, filename = await validate_uploaded_file(
-        file, settings.MAX_UPLOAD_BYTES
+        file,
+        settings.MAX_UPLOAD_BYTES,
+        max_image_dimension=settings.MAX_IMAGE_DIMENSION,
+        max_image_pixels=settings.MAX_IMAGE_PIXELS,
+        max_audio_duration_seconds=settings.MAX_AUDIO_DURATION_SECONDS,
     )
+    pdf_inspection = (
+        inspect_pdf_security(file_bytes, max_pages=settings.MAX_PDF_PAGES)
+        if detected_mime == "application/pdf"
+        else None
+    )
+    pdf_uris = pdf_inspection.extracted_uris if pdf_inspection else []
+    pdf_actions = pdf_inspection.suspicious_actions if pdf_inspection else []
     normalized_context = normalize_text(context)
     if len(normalized_context) > settings.MAX_TEXT_CHARS:
         raise HTTPException(
@@ -415,16 +554,19 @@ async def analyze_file_stream(
                     normalized_context,
                     ev.transcript_excerpt or "",
                     *ev.evidence_spans,
+                    *pdf_uris,
                 ]
                 if part
             ),
             verification_requested=verification_requested,
             settings=settings,
             language=lang,
+            extra_urls=pdf_uris,
+            pdf_suspicious_actions=pdf_actions,
         ),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-store, no-cache",
             "X-Accel-Buffering": "no",
         },
     )

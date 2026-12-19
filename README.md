@@ -5,7 +5,7 @@
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.12-009688?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript%20%2B%20Vite-61DAFB?style=flat-square&logo=react)](https://react.dev/)
 [![Languages](https://img.shields.io/badge/Languages-6%20Indian%20Languages-6366f1?style=flat-square)](#multilingual-support-6-indian-languages)
-[![Tests](https://img.shields.io/badge/pytest-28%20passed-16a34a?style=flat-square)](#3-run-backend-tests)
+[![Tests](https://img.shields.io/badge/pytest-38%20passed-16a34a?style=flat-square)](#3-run-backend-tests)
 
 **KavachPay AI** is a full-stack, multilingual, voice-interactive Indian financial fraud and risk triage web application. It combines **Gemini (`gemini-4-hydrogen`)** via the official `google-genai` SDK with a **deterministic Python fraud & GSTIN/invoice arithmetic audit engine**, optional **Google Search grounding**, and a single-container React + FastAPI deployment on **Google Cloud Run**.
 
@@ -41,14 +41,14 @@
 
 - **Multimodal Scam Triage (3 Input Tabs)**
   - **Text / URL / UPI:** Paste suspicious SMS, WhatsApp forwards, phishing links, `upi://pay` deep links, or invoice text — with instant offline client-side pre-scanning (URLs, UPI handles, GSTINs, urgency/PIN/OTP cues).
-  - **Screenshot / PDF:** Drag-and-drop, click, or `Ctrl+V` clipboard paste for PNG, JPEG, WEBP, and PDF files (up to 5 MB, magic-byte verified).
+  - **Screenshot / PDF:** Drag-and-drop, click, or `Ctrl+V` clipboard paste for PNG, JPEG, WEBP, and PDF files (up to 5 MB, magic-byte verified, image dimensions checked, EXIF/metadata stripped, PDF page count/JavaScript/hidden URI annotations audited, and browser-side offline QR code decoding where supported).
   - **Voice / Call Shield (Vishing):** Live microphone dictation (`Web Speech API`), live speakerphone recording (`MediaRecorder`, up to 90s), or call-audio file upload (`MP3`, `WAV`, `M4A`, `WEBM`, `OGG`, up to 5 MB). Detects Indian voice-phishing scripts such as *"Digital Arrest"*, CBI/ED/Mumbai Police/Customs/TRAI impersonation, *"do not disconnect / don't tell family"*, IVR *"Press 1"* threats, and *"transfer to safe/RBI account"* traps.
 - **Voice-Interactive Readout**
   - One-click **Read Aloud / Stop Voice** (`speechSynthesis`) plus an optional **Speak verdict aloud** toggle for hands-free and elder-friendly triage, automatically matching the active language voice.
 - **Explicit Manual Trigger**
   - Clicking a scenario card only loads the sample input — analysis **never** auto-runs until you explicitly press **Analyze Risk** (or `Ctrl+Enter` inside the text area).
 - **Deterministic Rules + GSTIN / Invoice Audit Engine**
-  - Python independently verifies UPI PIN-to-receive traps, OTP/CVV/password prompts (ignoring legitimate bank security warnings), remote-access apps (`AnyDesk`, `TeamViewer`, `QuickSupport`, `RustDesk`), unofficial `.apk` links, `upi://pay` deep-link parameters, homoglyph/lookalike domains, 15-character GSTIN state code + mod-36 check digit, GST slab validity, and `Decimal` invoice arithmetic (tolerance `> ₹2.00`).
+  - Python independently verifies UPI PIN-to-receive traps, OTP/CVV/password prompts (ignoring legitimate bank security warnings), remote-access apps (`AnyDesk`, `TeamViewer`, `QuickSupport`, `RustDesk`), unofficial `.apk` links, `upi://pay`/`collect`/`mandate` (AutoPay) deep links, ASCII typosquatting & homoglyph/lookalike domains, RBI `.bank.in` official domain allowlist, investment/task scams, PDF active scripts, 15-character GSTIN state code + mod-36 check digit, GST slab validity, and `Decimal` invoice arithmetic (tolerance `> ₹2.00`).
 - **Live Gemini Thinking Stream (SSE)**
   - Streams Gemini thought summaries in real time via Server-Sent Events (`/api/v1/analyze/*/stream`) with a non-streaming fallback if a proxy buffers SSE, paired with an animated pipeline stepper, cancel button, and elapsed timer.
 - **Controlled Google Search Grounding**
@@ -206,7 +206,7 @@ cd backend
 pip install -r requirements-dev.txt
 pytest -v
 ```
-All **28 unit and API tests** run with mocked Gemini calls (zero live API quota used).
+All **38 unit and API tests** run with mocked Gemini calls (zero live API quota used).
 
 ### 4. Production Frontend Build Check
 ```bash

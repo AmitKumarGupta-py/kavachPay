@@ -1,6 +1,7 @@
 """Deterministic Python fraud rules engine, URL/UPI parser, GSTIN checksum & invoice auditor."""
 
 from decimal import Decimal, InvalidOperation
+import html
 import ipaddress
 import re
 from typing import Iterable
@@ -15,14 +16,18 @@ from app.schemas import (
 
 OFFICIAL_INDIAN_DOMAINS: frozenset[str] = frozenset(
     {
+        "bank.in",
         "sbi.co.in",
         "onlinesbi.sbi",
         "hdfcbank.com",
         "icicibank.com",
         "axisbank.com",
         "kotak.com",
+        "kotak811.com",
         "pnbindia.in",
         "bankofbaroda.in",
+        "bankofindia.co.in",
+        "indianbank.in",
         "canarabank.com",
         "unionbankofindia.co.in",
         "idfcfirstbank.com",
@@ -31,11 +36,14 @@ OFFICIAL_INDIAN_DOMAINS: frozenset[str] = frozenset(
         "federalbank.co.in",
         "paytm.com",
         "phonepe.com",
+        "pay.google.com",
+        "bhimupi.org.in",
         "razorpay.com",
         "bharatpe.com",
         "npci.org.in",
         "upi.npci.org.in",
         "rbi.org.in",
+        "irctc.co.in",
         "gov.in",
         "nic.in",
         "uidai.gov.in",
@@ -47,9 +55,80 @@ OFFICIAL_INDIAN_DOMAINS: frozenset[str] = frozenset(
     }
 )
 
-SUSPICIOUS_TLDS: tuple[str, ...] = (".xyz", ".top", ".click", ".tk", ".shop", ".zip", ".mov")
+# Core brand domain stems used strictly for ASCII lookalike/typosquat detection
+_TYPOSQUAT_STEMS: tuple[str, ...] = (
+    "onlinesbi",
+    "hdfcbank",
+    "icicibank",
+    "axisbank",
+    "kotak",
+    "pnbindia",
+    "bankofbaroda",
+    "canarabank",
+    "idfcfirstbank",
+    "indusind",
+    "paytm",
+    "phonepe",
+    "bharatpe",
+    "razorpay",
+    "npci",
+    "bhimupi",
+    "cybercrime",
+    "sancharsaathi",
+    "indiapost",
+    "incometax",
+    "epfindia",
+)
+# Exact homoglyph/confusable replacements for short 3-4 letter brands (avoids edit-distance noise)
+_SHORT_BRAND_CONFUSABLES: frozenset[str] = frozenset(
+    {"sb1", "5bi", "sbl", "y0n0", "y0no", "yon0", "rb1", "rbl-rbi", "up1", "pnb1"}
+)
+
+SUSPICIOUS_TLDS: tuple[str, ...] = (
+    ".xyz",
+    ".top",
+    ".click",
+    ".tk",
+    ".ml",
+    ".ga",
+    ".cf",
+    ".gq",
+    ".shop",
+    ".zip",
+    ".mov",
+    ".cfd",
+    ".sbs",
+    ".buzz",
+    ".icu",
+    ".live",
+    ".online",
+    ".site",
+    ".loan",
+    ".vip",
+    ".info",
+    ".club",
+)
 URL_SHORTENERS: frozenset[str] = frozenset(
-    {"bit.ly", "tinyurl.com", "cutt.ly", "t.co", "rb.gy", "is.gd", "shorturl.at"}
+    {
+        "bit.ly",
+        "tinyurl.com",
+        "cutt.ly",
+        "t.co",
+        "rb.gy",
+        "is.gd",
+        "shorturl.at",
+        "goo.gl",
+        "ow.ly",
+        "lnkd.in",
+        "buff.ly",
+        "rebrand.ly",
+        "tiny.cc",
+        "bit.do",
+        "s.id",
+        "wa.me",
+        "t.me",
+        "forms.gle",
+    }
 )
 TARGETED_BRAND_KEYWORDS: frozenset[str] = frozenset(
     {
@@ -115,13 +194,20 @@ _PIN_TO_RECEIVE_REGEX = re.compile(
     r"(?i)(?:"
     r"enter\s+(?:your\s+)?(?:upi\s*)?pin\s+(?:to|for)\s+(?:receive|get|accept|claim|credit)"
     r"|upi\s*pin\s+(?:to|for)\s+(?:refund|receive|cashback|prize)"
-    r"|scan\s+(?:this\s+)?qr\s*(?:code)?\s+(?:to|and)\s+(?:enter\s+(?:your\s+)?(?:upi\s*)?pin\s+to\s+)?(?:receive|get|accept)"
+    r"|scan\s+(?:this\s+)?qr\s*(?:code)?\s+(?:to|and)\s+(?:enter\s+(?:your\s+)?(?:upi\s*)?pin\s+to\s+)?(?:receive|get|accept|claim|refund)"
     r"|accept\s+(?:the\s+)?collect\s+request\s+to\s+(?:get|receive)"
+    r"|pay\s*(?:rs\.?|inr|₹)?\s*(?:1|2|5|10)\s+(?:to|for)\s+(?:verify|verification|unlock|activate|receive)"
     r"|(?:upi\s*)?pin\s+dalo\s+(?:paise|paisa|amount|refund)\s+(?:mil|aa|credit)"
     r"|pais[ae]\s+(?:lene|receive|paane)\s+ke\s+liye\s+(?:upi\s*)?pin"
     r"|qr\s*(?:code)?\s*scan\s*karo\s+(?:pais[ae]|amount|refund)\s+(?:ke\s+liye|mil)"
     r"|(?:पैसे|रुपये|रिफंड)\s+(?:लेने|पाने|मिलने|मिळवण्यासाठी).{0,25}(?:यूपीआई\s*पिन|UPI\s*PIN|पिन|QR)"
     r"|(?:यूपीआई\s*पिन|पिन)\s+(?:डालो|डालें|टाका).{0,20}(?:पैसे|रिफंड|मिल)"
+    # Tamil
+    r"|பணம்\s+பெற.{0,25}(?:UPI\s*PIN|பின்|QR)"
+    # Telugu
+    r"|డబ్బు\s+(?:పొందడానికి|అందుకోవడానికి).{0,25}(?:UPI\s*PIN|పిన్|QR)"
+    # Bengali
+    r"|টাকা\s+(?:পেতে|পাওয়ার\s+জন্য).{0,25}(?:UPI\s*PIN|পিন|QR)"
     r")"
 )
 
@@ -135,10 +221,18 @@ _CREDENTIAL_WARNING_REGEX = re.compile(
 
 _CREDENTIAL_REQUEST_REGEX = re.compile(
     r"(?i)(?:"
-    r"(?:enter|share|send|provide|submit|tell|type|confirm|verify)\s+(?:your\s+|the\s+)?(?:otp|cvv|atm\s*pin|mpin|upi\s*pin|net\s*banking\s*password|password)"
+    r"(?:enter|share|send|provide|submit|tell|type|confirm|verify|forward)\s+(?:your\s+|the\s+|me\s+the\s+)?(?:otp|cvv|atm\s*pin|mpin|upi\s*pin|net\s*banking\s*password|password|6[\s-]*digit\s+(?:otp|verification\s+code|code)|verification\s+code)"
+    r"|send\s+(?:a\s+)?screenshot\s+of\s+(?:the\s+)?otp"
+    r"|forward\s+(?:the\s+)?sms"
     r"|(?:otp|cvv|atm\s*pin|mpin|netbanking\s*password)\s+(?:is\s+required|to\s+complete|for\s+verification)"
     r"|(?:otp|cvv|upi\s*pin|mpin|password)\s+(?:batao|bhejo|do|dalo|share\s*karo)"
     r"|(?:ओटीपी|OTP|सीवीवी|पिन|पासवर्ड)\s+(?:बताओ|बताएं|भेजो|भेजें|साझा\s*करें|सांगा|द्या|टाका)"
+    # Tamil
+    r"|(?:OTP|ஓடிபி|பின்|கடவுச்சொல்)\s*(?:சொல்லுங்கள்|அனுப்பவும்|பகிரவும்)"
+    # Telugu
+    r"|(?:OTP|ఓటీపీ|పిన్|పాస్‌వర్డ్)\s*(?:చెప్పండి|పంపండి|పంచుకోండి)"
+    # Bengali
+    r"|(?:OTP|ওটিপি|পিন|পাসওয়ার্ড)\s*(?:বলুন|পাঠান|দিন|শেয়ার\s*করুন)"
     r")"
 )
 
@@ -161,6 +255,22 @@ _VISHING_COERCION_REGEX = re.compile(
     r"|(?:फोन|कॉल)\s+मत\s+काट(?:ना|ो|ें)|किसी\s+को\s+मत\s+बता(?:ना|ओ|एं)"
     r"|(?:कॉल|फोन)\s+कट\s+करू\s+नका|कोणालाही\s+सांगू\s+नका"
     r"|(?:सेफ|सुरक्षित|वेरिफिकेशन|आरबीआई|RBI)\s*(?:अकाउंट|खाते|खात्यात).{0,20}(?:पैसे|राशि|रक्कम|ट्रांसफर|भेज|पाठव)"
+    # Tamil
+    r"|டிஜிட்டல்\s*அரெஸ்ட்|அழைப்பைத்?\s*துண்டிக்க\s*வேண்டாம்|யாருக்கும்\s*சொல்ல\s*வேண்டாம்"
+    # Telugu
+    r"|డిజిటల్\s*అరెస్ట్|కాల్\s*కట్\s*చేయవద్దు|ఎవరికీ\s*చెప్పవద్దు"
+    # Bengali
+    r"|ডিজিটাল\s*অ্যারেস্ট|কল\s*কাটবেন\s*না|কাউকে\s*বলবেন\s*না"
+    r")"
+)
+
+_INVESTMENT_TASK_SCAM_REGEX = re.compile(
+    r"(?i)(?:"
+    r"(?:guaranteed|assured|risk[\s-]*free)\s+(?:daily\s+|weekly\s+|monthly\s+)?(?:return|returns|profit|income)"
+    r"|(?:double|triple)\s+your\s+(?:money|investment)"
+    r"|(?:vip|exclusive)\s+(?:trading|stock|ipo|crypto)\s+(?:group|signal|app)"
+    r"|prepaid\s+task|telegram\s+task|like\s+and\s+subscribe\s+(?:to\s+)?earn|work\s+from\s+home.{0,25}per\s+day"
+    r"|pay\s+(?:security\s+)?deposit\s+(?:to\s+)?(?:withdraw|unlock)\s+(?:your\s+)?(?:profit|earnings|commission|winnings)"
     r")"
 )
 
@@ -179,11 +289,17 @@ _URGENCY_REGEX = re.compile(
     r"|expires?\s+in\s+\d+\s+(?:hour|hours|min|minutes)"
     r"|urgent\s*:|immediately\s+or\s+"
     r"|खाता\s+(?:बंद|ब्लॉक|फ्रीज़)|खाते\s+बंद|सिम\s+ब्लॉक|केवाईसी\s+(?:समाप्त|अधूरी|अपडेट)|बिजली\s+काट"
+    # Tamil
+    r"|கணக்கு\s+(?:முடக்கப்படும்|நிறுத்தப்படும்)|KYC\s+காலாவதி"
+    # Telugu
+    r"|ఖాతా\s+(?:బ్లాక్|నిలిపివేయబడుతుంది)|KYC\s+గడువు"
+    # Bengali
+    r"|অ্যাকাউন্ট\s+(?:বন্ধ|ব্লক)|KYC\s+(?:বাতিল|মেয়াদ)"
     r")"
 )
 
 _APK_LINK_REGEX = re.compile(r"(?i)\b(?:https?://[^\s<>\"'\]\)]+\.apk(?:\?[^\s<>\"'\]\)]*)?|[a-z0-9._-]+\.apk\b)")
-_UPI_DEEP_LINK_REGEX = re.compile(r"(?i)\bupi://pay\?[^\s<>\"'\]\)]+")
+_UPI_DEEP_LINK_REGEX = re.compile(r"(?i)\bupi://(?:pay|collect|mandate)\?[^\s<>\"'\]\)]+")
 _UPI_ID_REGEX = re.compile(r"\b[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}\b")
 _PHONE_EXTRACT_REGEX = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 
@@ -191,7 +307,7 @@ _URL_EXTRACT_REGEX = re.compile(
     r"(?i)\b(?:https?://|www\.)[^\s<>\"'\]\)]+"
 )
 _BARE_DOMAIN_REGEX = re.compile(
-    r"(?i)\b(?:[a-z0-9-]+\.)+(?:co\.in|org\.in|gov\.in|nic\.in|sbi|com|in|xyz|top|click|tk|shop|zip|mov|ly|net|org|travel)(?:/[^\s<>\"'\]\)]*)?\b"
+    r"(?i)\b(?:[a-z0-9-]+\.)+(?:bank\.in|co\.in|org\.in|gov\.in|nic\.in|sbi|com|in|xyz|top|click|tk|ml|ga|cf|gq|shop|zip|mov|cfd|sbs|buzz|icu|live|online|site|loan|vip|info|club|ly|net|org|travel|me|cc|ws|co|ai|io|app|gle)(?:/[^\s<>\"'\]\)]*)?\b"
 )
 _ACTION_REQUEST_REGEX = re.compile(
     r"(?i)\b(update|verify|click|login|sign\s*in|pay|download|install|claim|complete|reactivate)\b"
@@ -238,6 +354,57 @@ def validate_gstin_checksum(gstin: str) -> tuple[bool, str | None]:
     return True, None
 
 
+def _confusable_skeleton(label: str) -> str:
+    """Fold common ASCII lookalikes (0->o, 1->l, 5->s, 3->e, rn->m, vv->w) for typosquat checks."""
+    s = label.lower()
+    s = s.replace("rn", "m").replace("vv", "w")
+    return s.translate(str.maketrans("0153", "olse"))
+
+
+def _edit_distance_le_one(a: str, b: str) -> bool:
+    """Return True iff Levenshtein edit distance between a and b is <= 1."""
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if a == b:
+        return True
+    if len(a) == len(b):
+        return sum(1 for x, y in zip(a, b) if x != y) == 1
+    if len(a) > len(b):
+        a, b = b, a
+    i = j = diffs = 0
+    while i < len(a) and j < len(b):
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+        else:
+            diffs += 1
+            if diffs > 1:
+                return False
+            j += 1
+    return True
+
+
+def _looks_like_typosquat(host: str) -> bool:
+    """Detect ASCII lookalike/typosquatting domains mimicking official Indian banking/gov brands."""
+    if not host or is_official_indian_domain(host):
+        return False
+    labels = [tok for tok in re.split(r"[.-]", host.lower()) if tok]
+    for label in labels:
+        if label in _SHORT_BRAND_CONFUSABLES:
+            return True
+        if len(label) < 5:
+            continue
+        skel = _confusable_skeleton(label)
+        for stem in _TYPOSQUAT_STEMS:
+            stem_skel = _confusable_skeleton(stem)
+            # Exact match after folding 0->o / 1->l / rn->m, OR 1-char edit on stems >= 6 chars
+            if skel == stem_skel and label != stem:
+                return True
+            if len(stem) >= 6 and len(label) >= 6 and _edit_distance_le_one(skel, stem_skel):
+                return True
+    return False
+
+
 def _host_has_brand_token(host: str) -> bool:
     """Match brand keywords on label/hyphen boundaries to avoid substring false positives like company.com."""
     labels = [token for token in re.split(r"[.-]", host.lower()) if token]
@@ -255,29 +422,88 @@ def _has_homoglyph_or_punycode(host: str) -> bool:
     return any(ord(ch) > 127 for ch in host)
 
 
-def _extract_candidate_urls(evidence: ExtractedEvidence, raw_text: str) -> list[str]:
-    """Combine extracted URLs with regex-parsed URLs from raw text, preserving order."""
+def _host_matches_impersonated_signals(host: str, signals: Iterable[str]) -> bool:
+    """Check whether a specific URL host relates to any brand impersonation signal."""
+    low_host = host.lower()
+    for sig in signals:
+        for token in re.findall(r"[a-z0-9]{3,}", sig.lower()):
+            if token in ("bank", "india", "official", "customer", "care", "kyc", "fraud", "sms", "call", "fake"):
+                continue
+            if token in low_host:
+                return True
+    return False
+
+
+def _extract_candidate_urls(
+    evidence: ExtractedEvidence,
+    raw_text: str,
+    extra_urls: Iterable[str] = (),
+) -> list[str]:
+    """Combine extracted URLs with regex-parsed URLs from raw text, avoiding path/userinfo leaks."""
     candidates: list[str] = []
     seen: set[str] = set()
+    unescaped = html.unescape(raw_text)
 
     def _add(item: str) -> None:
         cleaned = item.strip().rstrip(".,;!?)\"'")
-        if cleaned and cleaned not in seen:
+        if cleaned and not cleaned.lower().startswith("upi://") and cleaned not in seen:
             seen.add(cleaned)
             candidates.append(cleaned)
 
     for url in evidence.urls_found:
-        if not url.lower().startswith("upi://"):
-            _add(url)
-    for match in _URL_EXTRACT_REGEX.findall(raw_text):
-        _add(match)
-    for m in _BARE_DOMAIN_REGEX.finditer(raw_text):
-        # Use match.start() so a domain seen first in an email doesn't hide a later bare link
+        _add(url)
+    for url in extra_urls:
+        _add(url)
+
+    # Extract full URLs first and mask their spans so path/userinfo text (e.g. evil.xyz/sbi.co.in)
+    # is never re-extracted as a standalone official bare domain.
+    masked_chars = list(unescaped)
+    for m in _URL_EXTRACT_REGEX.finditer(unescaped):
+        _add(m.group(0))
+        for i in range(m.start(), m.end()):
+            masked_chars[i] = " "
+    masked_text = "".join(masked_chars)
+
+    for m in _BARE_DOMAIN_REGEX.finditer(masked_text):
         start = m.start()
-        if start > 0 and raw_text[start - 1] == "@":
+        if start > 0 and masked_text[start - 1] in ("@", "/", "."):
             continue
         _add(m.group(0))
     return candidates
+
+
+def extract_deterministic_artifacts(
+    evidence: ExtractedEvidence,
+    raw_text: str,
+    extra_urls: Iterable[str] = (),
+) -> tuple[list[str], list[str], list[str]]:
+    """Merge Gemini-extracted URLs, UPI handles, and phone numbers with regex matches for reporting."""
+    unescaped = html.unescape(raw_text)
+    urls = _extract_candidate_urls(evidence, raw_text, extra_urls=extra_urls)
+    for link in _UPI_DEEP_LINK_REGEX.findall(unescaped):
+        cleaned = link.strip().rstrip(".,;!?)\"'")
+        if cleaned and cleaned not in urls:
+            urls.append(cleaned)
+    for link in evidence.urls_found:
+        if link.lower().startswith("upi://") and link not in urls:
+            urls.append(link)
+
+    upis: list[str] = list(dict.fromkeys(u.strip() for u in evidence.upi_ids_found if u.strip()))
+    for candidate in _UPI_ID_REGEX.findall(unescaped):
+        if not candidate.lower().endswith(
+            (".com", ".in", ".org", ".net", ".xyz", ".top", ".gov", ".info", ".online", ".site", ".io", ".me")
+        ) and candidate not in upis:
+            upis.append(candidate)
+
+    phones: list[str] = list(
+        dict.fromkeys(p.strip() for p in evidence.phone_numbers_found if p.strip())
+    )
+    for match in _PHONE_EXTRACT_REGEX.findall(unescaped):
+        cleaned = match.strip()
+        if cleaned not in phones:
+            phones.append(cleaned)
+
+    return urls, upis, phones
 
 
 def _parse_host(raw_url: str) -> str:
@@ -308,16 +534,26 @@ def _is_raw_ip(host: str) -> bool:
         return False
 
 
-def _inspect_upi_deep_links(raw_text: str) -> list[RuleIndicator]:
-    """Parse upi://pay?... links locally (zero network I/O) to surface hidden debit parameters."""
+def _inspect_upi_deep_links(
+    raw_text: str,
+    evidence_urls: Iterable[str] = (),
+) -> list[RuleIndicator]:
+    """Parse upi://pay, collect, and mandate links locally (zero network I/O) to surface hidden debit traps."""
     indicators: list[RuleIndicator] = []
     seen: set[str] = set()
-    for match in _UPI_DEEP_LINK_REGEX.findall(raw_text):
+    sources = list(_UPI_DEEP_LINK_REGEX.findall(html.unescape(raw_text)))
+    for u in evidence_urls:
+        unescaped_u = html.unescape(u)
+        if unescaped_u.lower().startswith(("upi://pay?", "upi://collect?", "upi://mandate?")):
+            sources.append(unescaped_u)
+
+    for match in sources:
         cleaned = match.strip().rstrip(".,;!?)\"'")
         if cleaned in seen:
             continue
         seen.add(cleaned)
         parsed = urlparse(cleaned)
+        action_kind = parsed.netloc.lower()
         params = parse_qs(parsed.query)
         payee = (params.get("pa") or ["unknown"])[0]
         name = (params.get("pn") or [""])[0]
@@ -325,11 +561,12 @@ def _inspect_upi_deep_links(raw_text: str) -> list[RuleIndicator]:
         note = (params.get("tn") or [""])[0]
 
         combined_note = f"{name} {note}".lower()
+        is_mandate = action_kind == "mandate"
         deceptive = any(
             kw in combined_note
-            for kw in ("refund", "receive", "cashback", "kyc", "reward", "prize", "credit")
+            for kw in ("refund", "receive", "cashback", "kyc", "reward", "prize", "credit", "claim", "lottery")
         )
-        details = [f"payee={payee}"]
+        details = [f"type=upi://{action_kind}", f"payee={payee}"]
         if name:
             details.append(f"name={name}")
         if amount:
@@ -338,20 +575,36 @@ def _inspect_upi_deep_links(raw_text: str) -> list[RuleIndicator]:
             details.append(f"note={note}")
         summary = ", ".join(details)
 
+        if is_mandate:
+            title = (
+                "Deceptive UPI AutoPay Mandate Link"
+                if deceptive
+                else "Embedded UPI AutoPay Mandate Link (Recurring Debit)"
+            )
+            explanation = (
+                "A `upi://mandate` link sets up recurring automatic debits (AutoPay) from your account—"
+                "never a refund or incoming credit. Decline it unless you intentionally initiated a subscription."
+            )
+            severity = "high" if deceptive else "medium"
+        else:
+            title = (
+                "Deceptive UPI Payment Deep Link"
+                if deceptive
+                else "Embedded UPI Payment Link (Verify Payee & Amount)"
+            )
+            explanation = (
+                "A `upi://pay` / `upi://collect` link initiates an outgoing debit from your account—never a refund or incoming credit. "
+                "Verify the payee VPA, name, and amount carefully inside your UPI app before authorizing."
+            )
+            severity = "high" if deceptive else "medium"
+
         indicators.append(
             RuleIndicator(
                 code="suspicious_upi_deeplink",
-                title=(
-                    "Deceptive UPI Payment Deep Link"
-                    if deceptive
-                    else "Embedded UPI Payment Link (Verify Payee & Amount)"
-                ),
-                severity="high" if deceptive else "medium",
+                title=title,
+                severity=severity,  # type: ignore[arg-type]
                 evidence=summary,
-                explanation=(
-                    "A `upi://pay` link initiates an outgoing debit from your account—never a refund or incoming credit. "
-                    "Verify the payee VPA, name, and amount carefully inside your UPI app before authorizing."
-                ),
+                explanation=explanation,
             )
         )
     return indicators
@@ -483,6 +736,9 @@ def _first_matching_quote(quotes: Iterable[str], fallback: str) -> str:
 def evaluate_rules(
     evidence: ExtractedEvidence,
     raw_text: str = "",
+    *,
+    extra_urls: Iterable[str] = (),
+    pdf_suspicious_actions: Iterable[str] = (),
 ) -> tuple[list[RuleIndicator], list[str], InvoiceAuditResult | None]:
     """Run all deterministic fraud indicators and return (indicators, safe_signals, invoice_audit)."""
     indicators: list[RuleIndicator] = []
@@ -599,10 +855,43 @@ def evaluate_rules(
             )
         )
 
-    # 5. Embedded UPI deep link
-    indicators.extend(_inspect_upi_deep_links(raw_text))
+    # 6. Embedded UPI deep link (pay / collect / mandate)
+    indicators.extend(_inspect_upi_deep_links(raw_text, evidence_urls=[*evidence.urls_found, *extra_urls]))
 
-    # 6. Urgency or fear manipulation
+    # 7. Active/scripted PDF actions (JavaScript, Launch, OpenAction, EmbeddedFile)
+    pdf_actions = sorted({a.strip() for a in pdf_suspicious_actions if a and a.strip()})
+    if pdf_actions:
+        high_risk_pdf = any(a in ("JavaScript", "JS", "Launch") for a in pdf_actions)
+        indicators.append(
+            RuleIndicator(
+                code="suspicious_pdf_action",
+                title="Active Script or Embedded Action in PDF",
+                severity="high" if high_risk_pdf else "medium",
+                evidence=f"PDF contains: {', '.join(pdf_actions)}",
+                explanation=(
+                    "Legitimate bank statements and vendor invoices rarely embed JavaScript, auto-open actions, "
+                    "or executable launch triggers inside PDF files. Do not click buttons or run prompts inside this document."
+                ),
+            )
+        )
+
+    # 8. Investment / IPO / prepaid task scam cues
+    invest_match = _INVESTMENT_TASK_SCAM_REGEX.search(raw_text)
+    if invest_match:
+        indicators.append(
+            RuleIndicator(
+                code="investment_or_task_scam",
+                title="Guaranteed-Return Investment or Prepaid Task Scam",
+                severity="medium",
+                evidence=invest_match.group(0),
+                explanation=(
+                    "Scammers lure victims with 'guaranteed daily profits', fake VIP stock/IPO/crypto groups, "
+                    "or Telegram/WhatsApp prepaid tasks, then lock funds behind bogus withdrawal or deposit fees."
+                ),
+            )
+        )
+
+    # 9. Urgency or fear manipulation
     urgency_match = _URGENCY_REGEX.search(raw_text)
     if evidence.urgency_or_threat_present or urgency_match:
         quote = _first_matching_quote(
@@ -624,8 +913,8 @@ def evaluate_rules(
             )
         )
 
-    # 7. Suspicious or lookalike URLs (evaluate all distinct hosts without short-circuiting)
-    urls = _extract_candidate_urls(evidence, raw_text)
+    # 10. Suspicious or lookalike URLs (evaluate all distinct hosts without short-circuiting)
+    urls = _extract_candidate_urls(evidence, raw_text, extra_urls=extra_urls)
     official_hosts_seen: list[str] = []
     flagged_hosts_seen: set[str] = set()
     url_indicator_count = 0
@@ -646,14 +935,19 @@ def evaluate_rules(
         )
         is_ip = _is_raw_ip(host)
         is_homoglyph = _has_homoglyph_or_punycode(host)
+        is_typosquat = _looks_like_typosquat(host)
         brand_in_host = _host_has_brand_token(host)
-        has_impersonation = bool(evidence.brand_impersonation_signals) or brand_in_host
+        host_matches_signal = _host_matches_impersonated_signals(
+            host, evidence.brand_impersonation_signals
+        )
+        has_impersonation = brand_in_host or is_typosquat or host_matches_signal
         has_action = bool(evidence.requested_action) or bool(
             _ACTION_REQUEST_REGEX.search(raw_text)
         )
 
         if (
             is_homoglyph
+            or is_typosquat
             or has_impersonation
             or is_suspicious_tld
             or is_ip
@@ -662,14 +956,16 @@ def evaluate_rules(
             reasons: list[str] = []
             if is_homoglyph:
                 reasons.append("uses punycode or non-ASCII homoglyph characters")
-            if has_impersonation:
+            if is_typosquat:
+                reasons.append("closely mimics an official Indian banking or government domain (lookalike spelling)")
+            if has_impersonation and not is_typosquat:
                 reasons.append("does not belong to an official bank/government domain while referencing a trusted brand")
             if is_suspicious_tld:
                 reasons.append("uses a high-risk disposable TLD")
             if is_ip:
                 reasons.append("uses a raw IP address instead of a verified domain")
             if is_shortener:
-                reasons.append("uses a URL shortener to mask the true destination")
+                reasons.append("uses a URL shortener or redirect link to mask the true destination")
             indicators.append(
                 RuleIndicator(
                     code="suspicious_or_lookalike_url",
@@ -699,7 +995,7 @@ def evaluate_rules(
             flagged_hosts_seen.add(host)
             url_indicator_count += 1
 
-    # 8. Invoice GSTIN checksum & math mismatch
+    # 11. Invoice GSTIN checksum & math mismatch
     invoice_audit = audit_invoice(evidence)
     if invoice_audit is not None and invoice_audit.discrepancies:
         indicators.append(
@@ -715,7 +1011,7 @@ def evaluate_rules(
             )
         )
 
-    # 9. Payment beneficiary mismatch
+    # 12. Payment beneficiary mismatch
     corporate_invoice_personal_pay = bool(
         evidence.invoice_data
         and evidence.invoice_data.is_invoice
@@ -752,14 +1048,21 @@ def evaluate_rules(
         safe_signals.append("No OTP, PIN, or secret credential request detected")
     if "remote_access_app_request" not in triggered_codes:
         safe_signals.append("No remote-access or screen-sharing request detected")
-    if "suspicious_or_lookalike_url" not in triggered_codes and "suspicious_apk_download" not in triggered_codes:
+    if (
+        "suspicious_or_lookalike_url" not in triggered_codes
+        and "suspicious_apk_download" not in triggered_codes
+        and "suspicious_upi_deeplink" not in triggered_codes
+    ):
         if official_hosts_seen:
             safe_signals.append(
                 f"Referenced domain matches official Indian allowlist ({', '.join(dict.fromkeys(official_hosts_seen))})"
             )
         else:
             safe_signals.append("No suspicious or lookalike links found")
-    if "urgency_or_fear_manipulation" not in triggered_codes:
+    if (
+        "urgency_or_fear_manipulation" not in triggered_codes
+        and "vishing_coercion_or_impersonation" not in triggered_codes
+    ):
         safe_signals.append("No coercive threat or artificial urgency detected")
 
     return indicators, safe_signals, invoice_audit

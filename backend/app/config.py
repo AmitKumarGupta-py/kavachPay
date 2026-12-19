@@ -22,8 +22,16 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-4-hydrogen"
     MAX_UPLOAD_BYTES: int = 5 * 1024 * 1024
     MAX_TEXT_CHARS: int = 12000
+    MAX_AUDIO_DURATION_SECONDS: int = 300
+    MAX_PDF_PAGES: int = 20
+    MAX_IMAGE_PIXELS: int = 25_000_000
+    MAX_IMAGE_DIMENSION: int = 10000
     REQUEST_TIMEOUT_SECONDS: int = 45
+    GEMINI_MAX_CONCURRENCY: int = 8
     RATE_LIMIT_PER_MINUTE: int = 20
+    UPLOAD_RATE_LIMIT_PER_MINUTE: int = 10
+    TRUSTED_PROXY_HOPS: int = 1
+    ENABLE_HSTS: bool = True
     ALLOWED_ORIGINS: str = ""
     FRONTEND_DIST_DIR: str = "/app/frontend_dist"
 

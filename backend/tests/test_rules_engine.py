@@ -369,3 +369,184 @@ def test_devanagari_rules_and_multilingual_prompt() -> None:
 
     en_prompt = build_text_extraction_prompt("test message", language="en")
     assert "OUTPUT LANGUAGE REQUIREMENT" not in en_prompt
+
+
+def test_bank_in_official_domain_and_typosquats() -> None:
+    assert is_official_indian_domain("hdfc.bank.in")
+    assert is_official_indian_domain("sbi.bank.in")
+    assert is_official_indian_domain("retail.icici.bank.in")
+    assert is_official_indian_domain("bhimupi.org.in")
+    assert not is_official_indian_domain("hdfc-bank.in")
+    assert not is_official_indian_domain("fake.bank.in.evil.xyz")
+
+    for spoof in (
+        "https://sb1.co.in/login",
+        "https://y0n0-kyc.com/verify",
+        "https://hdfcbank0.com/update",
+        "https://paytrn.com/refund",
+    ):
+        inds, _, _ = evaluate_rules(_base_evidence(), raw_text=f"Open {spoof}")
+        assert any(
+            i.code == "suspicious_or_lookalike_url" and i.severity == "high"
+            for i in inds
+        ), f"Expected high lookalike flag for {spoof}: {inds}"
+
+
+def test_bare_domain_masking_and_brand_signal_scoping() -> None:
+    inds, safe_sigs, _ = evaluate_rules(
+        _base_evidence(brand_impersonation_signals=["SBI"]),
+        raw_text="Click http://evil.xyz/sbi.co.in to verify your order on https://zomato.com/order",
+    )
+    url_inds = [i for i in inds if i.code == "suspicious_or_lookalike_url"]
+    assert any("evil.xyz" in i.evidence and i.severity == "high" for i in url_inds)
+    # Benign third-party URL must NOT be escalated to HIGH purely because brand_impersonation_signals=["SBI"]
+    assert all(not ("zomato.com" in i.evidence and i.severity == "high") for i in url_inds)
+    assert all("sbi.co.in" not in s for s in safe_sigs)
+
+
+def test_upi_mandate_and_safe_signals_consistency() -> None:
+    inds, safe_sigs, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="Claim reward: upi://mandate?pa=scam@okaxis&amp;pn=CashbackReward&amp;am=5000",
+    )
+    mandate = next(i for i in inds if i.code == "suspicious_upi_deeplink")
+    assert mandate.severity == "high"
+    assert "upi://mandate" in mandate.evidence
+    assert "amount=₹5000" in mandate.evidence
+    assert all("No suspicious or lookalike links" not in s for s in safe_sigs)
+
+    vish_inds, vish_safe, _ = evaluate_rules(
+        _base_evidence(vishing_coercion_detected=True),
+        raw_text="Silent line test",
+    )
+    assert any(i.code == "vishing_coercion_or_impersonation" for i in vish_inds)
+    assert all("No coercive threat" not in s for s in vish_safe)
+
+
+def test_investment_task_scam_and_regional_fallback_regexes() -> None:
+    inv_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="Join our VIP trading group for guaranteed daily returns! Pay deposit to withdraw profit.",
+    )
+    assert any(i.code == "investment_or_task_scam" for i in inv_inds)
+
+    ta_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="நீங்கள் டிஜிட்டல் அரெஸ்ட் செய்யப்பட்டீர்கள், OTP சொல்லுங்கள்",
+    )
+    ta_codes = {i.code for i in ta_inds}
+    assert "vishing_coercion_or_impersonation" in ta_codes
+    assert "otp_or_credential_request" in ta_codes
+
+    te_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="మీరు డిజిటల్ అరెస్ట్‌లో ఉన్నారు, OTP చెప్పండి",
+    )
+    te_codes = {i.code for i in te_inds}
+    assert "vishing_coercion_or_impersonation" in te_codes
+    assert "otp_or_credential_request" in te_codes
+
+    bn_inds, _, _ = evaluate_rules(
+        _base_evidence(),
+        raw_text="আপনি ডিজিটাল অ্যারেস্ট আছেন, OTP বলুন",
+    )
+    bn_codes = {i.code for i in bn_inds}
+    assert "vishing_coercion_or_impersonation" in bn_codes
+    assert "otp_or_credential_request" in bn_codes
+
+
+def test_report_draft_merges_regex_artifacts_and_pdf_actions() -> None:
+    ev = _base_evidence(
+        claimed_organization="SBI",
+        urls_found=[],
+        upi_ids_found=[],
+        phone_numbers_found=[],
+    )
+    resp = build_analysis_response(
+        input_description="Uploaded PDF",
+        evidence=ev,
+        raw_text="Pay via rahul99@okaxis or call 9876543210 or open http://bad-kyc.xyz/login",
+        verification=VerificationResult(performed=False, status="not_requested"),
+        settings=Settings(GEMINI_API_KEY="test-only"),
+        pdf_suspicious_actions=["JavaScript"],
+    )
+    assert resp.risk_category == "HIGH_RISK"
+    assert any(i.code == "suspicious_pdf_action" and i.severity == "high" for i in resp.indicators)
+    assert resp.report_draft is not None
+    assert "http://bad-kyc.xyz/login" in resp.report_draft.body
+    assert "rahul99@okaxis" in resp.report_draft.body
+    assert "9876543210" in resp.report_draft.body
+
+
+def test_validators_media_hardening_and_metadata_stripping() -> None:
+    import struct
+    from fastapi import HTTPException
+    import pytest
+
+    from app.validators import (
+        detect_magic_mime,
+        inspect_pdf_security,
+        sanitize_filename,
+        strip_image_metadata,
+        validate_audio_duration,
+        validate_image_dimensions,
+    )
+
+    assert sanitize_filename(r"..\..\secret\shot.png") == "shot.png"
+    assert detect_magic_mime(b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00") == "audio/mp4"
+    assert detect_magic_mime(b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00") is None
+    assert detect_magic_mime(b"\x00\x00\x00\x18ftypqt  \x00\x00\x00\x00") is None
+
+    # PNG with huge IHDR rejected
+    huge_png = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 20000, 20000) + b"\x00" * 9
+    with pytest.raises(HTTPException):
+        validate_image_dimensions(huge_png, "image/png", max_dimension=10000, max_pixels=25_000_000)
+
+    # PNG tEXt chunk stripped cleanly
+    ihdr_chunk = struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 1, 1) + b"\x08\x02\x00\x00\x00" + b"\x00\x00\x00\x00"
+    text_payload = b"GPS\x00secret-meta"
+    text_chunk = struct.pack(">I", len(text_payload)) + b"tEXt" + text_payload + b"\x00\x00\x00\x00"
+    iend_chunk = struct.pack(">I", 0) + b"IEND" + b"\x00\x00\x00\x00"
+    stripped_png = strip_image_metadata(b"\x89PNG\r\n\x1a\n" + ihdr_chunk + text_chunk + iend_chunk, "image/png")
+    assert b"secret-meta" not in stripped_png
+    assert b"IHDR" in stripped_png and b"IEND" in stripped_png
+
+    # JPEG APP1 EXIF stripped cleanly
+    app1_body = b"Exif\x00\x00secret-gps"
+    app1_seg = b"\xff\xe1" + struct.pack(">H", len(app1_body) + 2) + app1_body
+    sos_seg = b"\xff\xda\x00\x04\x00\x00\xff\xd9"
+    stripped_jpg = strip_image_metadata(b"\xff\xd8" + app1_seg + sos_seg, "image/jpeg")
+    assert b"secret-gps" not in stripped_jpg
+    assert stripped_jpg.startswith(b"\xff\xd8\xff\xda")
+
+    # WAV duration check rejects clips exceeding limit
+    wav_data_len = 16000 * 400  # 400s @ 16KB/s
+    fake_long_wav = (
+        b"RIFF"
+        + struct.pack("<I", 36 + wav_data_len)
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, 8000, 16000, 2, 16)
+        + b"data"
+        + struct.pack("<I", wav_data_len)
+        + b"\x00" * 32
+    )
+    # Use small payload check: data_size is clamped to actual buffer length, so supply 302s @ 1 byte/sec
+    tiny_long_wav = (
+        b"RIFF"
+        + struct.pack("<I", 36 + 310)
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, 1, 1, 1, 8)
+        + b"data"
+        + struct.pack("<I", 310)
+        + b"\x00" * 310
+    )
+    with pytest.raises(HTTPException):
+        validate_audio_duration(tiny_long_wav, "audio/wav", max_duration_seconds=300)
+    validate_audio_duration(fake_long_wav, "audio/wav", max_duration_seconds=300)
+
+    # PDF inspection extracts hidden URI and detects /JavaScript
+    pdf_bytes = b"%PDF-1.4\n1 0 obj << /Type /Page /URI (http://sbi-trap.xyz/pay) /JavaScript (app.alert(1)) >> endobj\n"
+    inspected = inspect_pdf_security(pdf_bytes, max_pages=20)
+    assert inspected.page_count == 1
+    assert "http://sbi-trap.xyz/pay" in inspected.extracted_uris
+    assert "JavaScript" in inspected.suspicious_actions

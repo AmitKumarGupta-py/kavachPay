@@ -2,6 +2,8 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+import random
 import threading
 import time
 from typing import Any
@@ -17,24 +19,52 @@ from app.logging_config import logger
 from app.prompts import build_file_extraction_prompt, build_text_extraction_prompt
 from app.schemas import ExtractedEvidence
 
-_CLIENT_CACHE: dict[str, genai.Client] = {}
+_CLIENT_CACHE: dict[tuple[str, int], genai.Client] = {}
 _CLIENT_LOCK = threading.Lock()
+_EXECUTOR_CACHE: dict[int, ThreadPoolExecutor] = {}
+_EXECUTOR_LOCK = threading.Lock()
 
 
-def get_shared_genai_client(api_key: str) -> genai.Client:
-    """Reuse a single genai.Client instance per API key to avoid per-request TLS churn."""
+def get_gemini_executor(max_workers: int = 8) -> ThreadPoolExecutor:
+    """Return a bounded thread pool dedicated to Gemini SDK calls to avoid starving asyncio."""
+    size = max(1, min(max_workers, 32))
+    with _EXECUTOR_LOCK:
+        pool = _EXECUTOR_CACHE.get(size)
+        if pool is None:
+            pool = ThreadPoolExecutor(max_workers=size, thread_name_prefix="gemini-worker")
+            _EXECUTOR_CACHE[size] = pool
+        return pool
+
+
+def get_shared_genai_client(api_key: str, timeout_seconds: int = 45) -> genai.Client:
+    """Reuse a single genai.Client per (API key, timeout) with explicit HTTP timeout & no hidden SDK retries."""
     cleaned = api_key.strip()
     if not cleaned:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="GEMINI_API_KEY is not configured on the backend.",
         )
+    timeout_ms = max(5000, int(timeout_seconds) * 1000)
+    cache_key = (cleaned, timeout_ms)
     with _CLIENT_LOCK:
-        client = _CLIENT_CACHE.get(cleaned)
+        client = _CLIENT_CACHE.get(cache_key)
         if client is None:
-            client = genai.Client(api_key=cleaned)
-            _CLIENT_CACHE[cleaned] = client
+            http_options = types.HttpOptions(
+                timeout=timeout_ms,
+                retry_options=types.HttpRetryOptions(attempts=1),
+            )
+            client = genai.Client(api_key=cleaned, http_options=http_options)
+            _CLIENT_CACHE[cache_key] = client
         return client
+
+
+def is_quota_exhausted_error(exc: genai_errors.APIError) -> bool:
+    """Return True when HTTP 429 indicates exhausted quota (do not blindly retry and burn quota)."""
+    code = getattr(exc, "code", None)
+    if code != 429:
+        return False
+    msg = str(exc).upper()
+    return "RESOURCE_EXHAUSTED" in msg or "QUOTA" in msg
 
 
 def _log_usage_metadata(response: Any, mode: str) -> None:
@@ -57,7 +87,10 @@ class GeminiExtractionService:
         self.settings = settings
 
     def _build_client(self) -> genai.Client:
-        return get_shared_genai_client(self.settings.GEMINI_API_KEY)
+        return get_shared_genai_client(
+            self.settings.GEMINI_API_KEY,
+            timeout_seconds=self.settings.REQUEST_TIMEOUT_SECONDS,
+        )
 
     @staticmethod
     def _extract_thought_summary(response: Any) -> str | None:
@@ -121,10 +154,12 @@ class GeminiExtractionService:
             )
 
         last_error: Exception | None = None
+        loop = asyncio.get_running_loop()
+        executor = get_gemini_executor(self.settings.GEMINI_MAX_CONCURRENCY)
         for attempt in range(2):
             try:
                 return await asyncio.wait_for(
-                    asyncio.to_thread(self._generate_structured, contents),
+                    loop.run_in_executor(executor, self._generate_structured, contents),
                     timeout=self.settings.REQUEST_TIMEOUT_SECONDS,
                 )
             except asyncio.TimeoutError as exc:
@@ -133,16 +168,19 @@ class GeminiExtractionService:
                     "Gemini extraction timed out",
                     extra={"extra_fields": {"attempt": attempt + 1}},
                 )
+                break
             except genai_errors.APIError as exc:
                 last_error = exc
                 status_code = getattr(exc, "code", None)
                 logger.warning(
                     f"Gemini API error during extraction (status={status_code}, attempt={attempt + 1})",
                 )
+                if is_quota_exhausted_error(exc):
+                    break
                 if status_code not in (429, 500, 502, 503, 504):
                     break
                 if attempt == 0:
-                    await asyncio.sleep(1.0)
+                    await asyncio.sleep(0.8 + random.uniform(0.1, 0.5))
             except (ValidationError, ValueError) as exc:
                 last_error = exc
                 logger.warning("Gemini returned invalid schema payload")
@@ -285,11 +323,12 @@ class GeminiExtractionService:
                         if (
                             not emitted_any_thought
                             and not json_parts
+                            and not is_quota_exhausted_error(api_exc)
                             and status_code in (429, 503, 504)
                             and attempt == 0
                             and time.monotonic() + 1.5 < deadline
                         ):
-                            time.sleep(1.0)
+                            time.sleep(0.8 + random.uniform(0.1, 0.5))
                             continue
                         raise
 
@@ -307,7 +346,8 @@ class GeminiExtractionService:
             except Exception as exc:
                 loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
 
-        worker_future = loop.run_in_executor(None, _worker)
+        executor = get_gemini_executor(self.settings.GEMINI_MAX_CONCURRENCY)
+        worker_future = loop.run_in_executor(executor, _worker)
         try:
             while True:
                 remaining = deadline - time.monotonic()

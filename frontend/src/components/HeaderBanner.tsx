@@ -3,10 +3,16 @@ import { ShieldCheck, AlertTriangle, PhoneCall, Activity, Languages, LifeBuoy } 
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import { LANGUAGE_OPTIONS, UI_COPY, type AppLanguage } from "../i18n";
 
+export interface HealthLimits {
+  maxTextChars?: number;
+  maxUploadBytes?: number;
+}
+
 interface HeaderBannerProps {
   language: AppLanguage;
   onLanguageChange: (lang: AppLanguage) => void;
   onOpenRecoveryGuide?: () => void;
+  onLimitsLoaded?: (limits: HealthLimits) => void;
 }
 
 interface HealthState {
@@ -18,6 +24,7 @@ export function HeaderBanner({
   language,
   onLanguageChange,
   onOpenRecoveryGuide,
+  onLimitsLoaded,
 }: HeaderBannerProps) {
   const copy = UI_COPY[language];
   const rCopy = RECOVERY_COPY[language];
@@ -38,8 +45,20 @@ export function HeaderBanner({
           status?: string;
           model?: string;
           api_key_configured?: boolean;
+          max_text_chars?: number;
+          max_upload_bytes?: number;
         };
         if (!active) return;
+        if (
+          onLimitsLoaded &&
+          (typeof data.max_text_chars === "number" ||
+            typeof data.max_upload_bytes === "number")
+        ) {
+          onLimitsLoaded({
+            maxTextChars: data.max_text_chars,
+            maxUploadBytes: data.max_upload_bytes,
+          });
+        }
         if (data.status === "ok" && data.api_key_configured) {
           setHealth({ state: "ready", model: data.model });
         } else {
@@ -54,6 +73,7 @@ export function HeaderBanner({
       active = false;
       controller.abort();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (

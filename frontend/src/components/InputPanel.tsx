@@ -33,9 +33,47 @@ import {
   getLanguageMeta,
   type AppLanguage,
 } from "../i18n";
+import { defangUrlsInText } from "../utils/urlSafety";
 
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const DEFAULT_MAX_TEXT_CHARS = 12000;
 const MAX_RECORDING_SECONDS = 90;
+
+interface BarcodeDetectorLike {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+}
+type BarcodeDetectorCtor = new (opts?: { formats?: string[] }) => BarcodeDetectorLike;
+
+async function decodeQrFromImageFile(file: File): Promise<string[]> {
+  if (typeof window === "undefined" || !file.type.startsWith("image/")) {
+    return [];
+  }
+  const Ctor = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor })
+    .BarcodeDetector;
+  if (!Ctor || typeof createImageBitmap !== "function") {
+    return [];
+  }
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    const detector = new Ctor({ formats: ["qr_code"] });
+    const results = await detector.detect(bitmap);
+    const seen = new Set<string>();
+    const values: string[] = [];
+    for (const item of results) {
+      const val = (item.rawValue ?? "").trim();
+      if (val && !seen.has(val)) {
+        seen.add(val);
+        values.push(val.slice(0, 1000));
+      }
+    }
+    return values.slice(0, 5);
+  } catch {
+    return [];
+  } finally {
+    bitmap?.close();
+  }
+}
 
 const ALLOWED_DOC_TYPES = new Set([
   "image/png",
@@ -59,20 +97,6 @@ const ALLOWED_AUDIO_TYPES = new Set([
   "audio/x-m4a",
 ]);
 const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|webm|ogg|m4a|mp4)$/i;
-
-const QUICK_CONTEXT_CHIPS = [
-  "WhatsApp message",
-  "SMS / KYC link",
-  "UPI QR or collect request",
-  "Vendor PDF invoice",
-];
-
-const VISHING_CONTEXT_CHIPS = [
-  "Caller claiming Police / CBI / TRAI",
-  "Caller claiming Bank KYC / Fraud Dept",
-  "Automated IVR 'Press 1' call",
-  "Urgent relative emergency call",
-];
 
 export type InputTab = "text" | "file" | "voice";
 export type VoiceSubMode = "dictate" | "audio";
@@ -136,8 +160,11 @@ interface InputPanelProps {
   onAutoSpeakChange: (checked: boolean) => void;
   loading: boolean;
   error: string | null;
+  modalOpen?: boolean;
+  maxTextChars?: number;
+  maxUploadBytes?: number;
   onSubmitText: () => void;
-  onSubmitFile: () => void;
+  onSubmitFile: (qrPayloads?: string[]) => void;
   onSubmitAudio: () => void;
   onCancel?: () => void;
   onRetry: () => void;
@@ -154,7 +181,8 @@ function runClientPreScan(text: string): QuickPreScan {
   if (!text.trim()) {
     return { urls: [], upiHandles: [], gstins: [], urgentCues: [] };
   }
-  const urlMatches = text.match(/https?:\/\/[^\s"'<>]+|\bwww\.[^\s"'<>]+/gi) ?? [];
+  const urlMatches =
+    text.match(/https?:\/\/[^\s"'<>]+|\bwww\.[^\s"'<>]+|\bupi:\/\/(?:pay|collect|mandate)\?[^\s"'<>]+/gi) ?? [];
   const upiMatches =
     text.match(
       /\b[a-z0-9._-]{2,}@(?:ok[a-z]+|ybl|ibl|axl|paytm|upi|sbi|hdfcbank|icici|axisbank|kotak)\b/gi
@@ -163,20 +191,20 @@ function runClientPreScan(text: string): QuickPreScan {
     text.match(/\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/gi) ?? [];
 
   const cues: string[] = [];
-  if (/\b(digital\s+arrest|cbi|mumbai\s+police|cyber\s+police|trai|customs\s+officer)\b/i.test(text)) {
+  if (/\b(digital\s+arrest|cbi|mumbai\s+police|cyber\s+police|trai|customs\s+officer)\b|डिजिटल\s*अरेस्ट|டிஜிட்டல்\s*அரெஸ்ட்|డిజిటల్\s*అరెస్ట్|ডিজিটাল\s*অ্যারেস্ট/i.test(text)) {
     cues.push("Vishing / Authority impersonation");
   }
-  if (/\b(do\s+not\s+disconnect|don't\s+hang\s*up|stay\s+on\s+(?:the\s+)?(?:call|video)|safe\s+account|verification\s+account)\b/i.test(text)) {
+  if (/\b(do\s+not\s+disconnect|don't\s+hang\s*up|stay\s+on\s+(?:the\s+)?(?:call|video)|safe\s+account|verification\s+account)\b|मत\s+काट|कट\s+करू\s+नका/i.test(text)) {
     cues.push("Call coercion / Safe-account trap");
   }
-  if (/\b(upi\s*pin|enter\s+pin|mpin)\b/i.test(text)) cues.push("PIN prompt");
-  if (/\b(otp|cvv|password)\b/i.test(text)) cues.push("OTP/Credential");
+  if (/\b(upi\s*pin|enter\s+pin|mpin)\b|यूपीआई\s*पिन|पिन\s+(?:डालो|टाका)/i.test(text)) cues.push("PIN prompt");
+  if (/\b(otp|cvv|password)\b|ओटीपी|पासवर्ड|ஓடிபி|ఓటీపీ|ওটিপি/i.test(text)) cues.push("OTP/Credential");
   if (/\b(anydesk|teamviewer|quicksupport|rustdesk|screen\s*share)\b/i.test(text)) {
     cues.push("Remote access app");
   }
   if (/\b(qr\s*code|scan\s+.*qr)\b/i.test(text)) cues.push("QR scan request");
-  if (/\b(urgent|immediately|blocked|frozen|suspend|expires|disconnect)\b/i.test(text)) {
-    cues.push("Urgency pressure");
+  if (/\b(urgent|immediately|blocked|frozen|suspend|expires|disconnect|guaranteed\s+return|prepaid\s+task)\b|खाता\s+(?:बंद|ब्लॉक)|तुरंत/i.test(text)) {
+    cues.push("Urgency / scam pressure");
   }
 
   return {
@@ -221,6 +249,9 @@ export function InputPanel({
   onAutoSpeakChange,
   loading,
   error,
+  modalOpen = false,
+  maxTextChars = DEFAULT_MAX_TEXT_CHARS,
+  maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
   onSubmitText,
   onSubmitFile,
   onSubmitAudio,
@@ -229,6 +260,7 @@ export function InputPanel({
 }: InputPanelProps) {
   const copy = UI_COPY[language];
   const activeLangMeta = getLanguageMeta(language);
+  const maxMbLabel = Math.max(1, Math.round(maxUploadBytes / (1024 * 1024)));
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -238,6 +270,7 @@ export function InputPanel({
   const [clientAudioError, setClientAudioError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string | null>(null);
+  const [decodedQrValues, setDecodedQrValues] = useState<string[]>([]);
   const [pasteHint, setPasteHint] = useState<string | null>(null);
 
   // Live Speech-to-Text dictation state (auto-synced with app language, overridable per call)
@@ -276,12 +309,20 @@ export function InputPanel({
     preScan.urgentCues.length > 0;
 
   useEffect(() => {
+    let active = true;
     if (selectedFile && selectedFile.type.startsWith("image/")) {
       const url = URL.createObjectURL(selectedFile);
       setPreviewUrl(url);
-      return () => URL.revokeObjectURL(url);
+      void decodeQrFromImageFile(selectedFile).then((values) => {
+        if (active) setDecodedQrValues(values);
+      });
+      return () => {
+        active = false;
+        URL.revokeObjectURL(url);
+      };
     }
     setPreviewUrl(null);
+    setDecodedQrValues([]);
     return undefined;
   }, [selectedFile]);
 
@@ -362,7 +403,7 @@ export function InputPanel({
           const joined = existing
             ? `${existing} ${finalAdded.trim()}`
             : finalAdded.trim();
-          onTextChange(joined.slice(0, 12000));
+          onTextChange(joined.slice(0, maxTextChars));
         }
       };
 
@@ -450,9 +491,9 @@ export function InputPanel({
           setClientAudioError("No audio captured. Please try speaking closer to the mic.");
           return;
         }
-        if (blob.size > MAX_UPLOAD_BYTES) {
+        if (blob.size > maxUploadBytes) {
           setClientAudioError(
-            `Recording exceeded 5 MB (${formatBytes(blob.size)}). Please record a shorter clip.`
+            `Recording exceeded ${maxMbLabel} MB (${formatBytes(blob.size)}). Please record a shorter clip.`
           );
           return;
         }
@@ -468,13 +509,7 @@ export function InputPanel({
       setIsRecordingAudio(true);
 
       recordTimerRef.current = window.setInterval(() => {
-        setRecordingSeconds((prev) => {
-          const next = prev + 1;
-          if (next >= MAX_RECORDING_SECONDS) {
-            stopAudioRecording();
-          }
-          return next;
-        });
+        setRecordingSeconds((prev) => prev + 1);
       }, 1000);
     } catch {
       setClientAudioError(
@@ -483,6 +518,13 @@ export function InputPanel({
       setIsRecordingAudio(false);
     }
   };
+
+  useEffect(() => {
+    if (isRecordingAudio && recordingSeconds >= MAX_RECORDING_SECONDS) {
+      stopAudioRecording();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isRecordingAudio, recordingSeconds]);
 
   const validateAndSetFile = (file: File | null) => {
     setClientFileError(null);
@@ -500,9 +542,9 @@ export function InputPanel({
       );
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > maxUploadBytes) {
       setClientFileError(
-        `File exceeds 5 MB limit (${formatBytes(file.size)}). Please choose a smaller file.`
+        `File exceeds ${maxMbLabel} MB limit (${formatBytes(file.size)}). Please choose a smaller file.`
       );
       return;
     }
@@ -526,9 +568,9 @@ export function InputPanel({
       );
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > maxUploadBytes) {
       setClientAudioError(
-        `Audio file exceeds 5 MB limit (${formatBytes(file.size)}). Please trim or upload a shorter clip.`
+        `Audio file exceeds ${maxMbLabel} MB limit (${formatBytes(file.size)}). Please trim or upload a shorter clip.`
       );
       return;
     }
@@ -537,11 +579,16 @@ export function InputPanel({
 
   const onFileChangeRef = useRef(onFileChange);
   const onTabChangeRef = useRef(onTabChange);
+  const modalOpenRef = useRef(modalOpen);
+  const maxUploadBytesRef = useRef(maxUploadBytes);
   onFileChangeRef.current = onFileChange;
   onTabChangeRef.current = onTabChange;
+  modalOpenRef.current = modalOpen;
+  maxUploadBytesRef.current = maxUploadBytes;
 
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
+      if (modalOpenRef.current) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       for (const item of items) {
@@ -554,9 +601,9 @@ export function InputPanel({
               type: item.type,
             });
             setClientFileError(null);
-            if (file.size > MAX_UPLOAD_BYTES) {
+            if (file.size > maxUploadBytesRef.current) {
               setClientFileError(
-                `File exceeds 5 MB limit (${formatBytes(file.size)}). Please choose a smaller file.`
+                `File exceeds ${Math.max(1, Math.round(maxUploadBytesRef.current / (1024 * 1024)))} MB limit (${formatBytes(file.size)}). Please choose a smaller file.`
               );
               return;
             }
@@ -576,7 +623,7 @@ export function InputPanel({
     try {
       const clip = await navigator.clipboard.readText();
       if (clip && clip.trim()) {
-        onTextChange(clip.slice(0, 12000));
+        onTextChange(clip.slice(0, maxTextChars));
       } else {
         setPasteHint("Clipboard is empty.");
         setTimeout(() => setPasteHint(null), 2000);
@@ -617,7 +664,7 @@ export function InputPanel({
     if (activeTab === "text") {
       onSubmitText();
     } else if (activeTab === "file") {
-      onSubmitFile();
+      onSubmitFile(decodedQrValues.length > 0 ? decodedQrValues : undefined);
     } else if (voiceSubMode === "dictate") {
       onSubmitText();
     } else {
@@ -760,7 +807,7 @@ export function InputPanel({
             <textarea
               id="triage-text"
               rows={5}
-              maxLength={12000}
+              maxLength={maxTextChars}
               value={textContent}
               onChange={(e) => onTextChange(e.target.value)}
               onKeyDown={handleTextareaKeyDown}
@@ -784,7 +831,7 @@ export function InputPanel({
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/90 px-3 py-2 text-[11px] animate-fade-slide-up">
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-slate-600 mr-1">
                   <Radar className="h-3.5 w-3.5 text-indigo-600" />
-                  Pre-Scan:
+                  {copy.preScan}
                 </span>
                 {preScan.urgentCues.map((cue) => (
                   <span
@@ -825,7 +872,7 @@ export function InputPanel({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
               <span>{copy.ctrlEnterHint}</span>
               <span className="font-mono">
-                {textContent.length.toLocaleString()} / 12,000
+                {textContent.length.toLocaleString()} / {maxTextChars.toLocaleString()}
               </span>
             </div>
           </div>
@@ -911,6 +958,27 @@ export function InputPanel({
               )}
             </div>
 
+            {decodedQrValues.length > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50/90 px-3.5 py-2.5 space-y-1.5 text-xs">
+                <p className="font-bold text-amber-950 flex items-center gap-1.5">
+                  <Radar className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                  <span>{copy.qrDetectedLabel} ({decodedQrValues.length})</span>
+                </p>
+                {decodedQrValues.map((qr, idx) => (
+                  <p
+                    key={idx}
+                    className="font-mono text-[11px] text-amber-900 break-all bg-white/80 rounded border border-amber-200 px-2 py-1"
+                  >
+                    {defangUrlsInText(qr)}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500">
+              {copy.privacyUploadHint}
+            </p>
+
             {clientFileError && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
                 {clientFileError}
@@ -926,11 +994,11 @@ export function InputPanel({
                   {copy.fileContextLabel}
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {QUICK_CONTEXT_CHIPS.map((chip) => (
+                  {copy.contextChips.map((chip) => (
                     <button
                       key={chip}
                       type="button"
-                      onClick={() => onFileContextChange(`Received via ${chip}`)}
+                      onClick={() => onFileContextChange(chip)}
                       className="rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition"
                     >
                       + {chip}
@@ -949,7 +1017,7 @@ export function InputPanel({
                     e.preventDefault();
                   }
                 }}
-                placeholder="e.g., Received on WhatsApp claiming electricity disconnection notice"
+                placeholder={copy.fileContextPlaceholder}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 transition"
               />
             </div>
@@ -1071,7 +1139,7 @@ export function InputPanel({
 
                 <textarea
                   rows={4}
-                  maxLength={12000}
+                  maxLength={maxTextChars}
                   value={textContent}
                   onChange={(e) => onTextChange(e.target.value)}
                   onKeyDown={handleTextareaKeyDown}
@@ -1091,6 +1159,30 @@ export function InputPanel({
                         className="rounded-md bg-rose-50 border border-rose-200 px-2 py-0.5 font-semibold text-rose-800"
                       >
                         {cue}
+                      </span>
+                    ))}
+                    {preScan.urls.map((url) => (
+                      <span
+                        key={url}
+                        className="rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 font-mono text-amber-900 truncate max-w-[220px]"
+                      >
+                        URL: {url}
+                      </span>
+                    ))}
+                    {preScan.upiHandles.map((upi) => (
+                      <span
+                        key={upi}
+                        className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 font-mono text-indigo-900"
+                      >
+                        UPI: {upi}
+                      </span>
+                    ))}
+                    {preScan.gstins.map((gstin) => (
+                      <span
+                        key={gstin}
+                        className="rounded-md bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-mono text-emerald-900"
+                      >
+                        GSTIN: {gstin}
                       </span>
                     ))}
                   </div>
@@ -1201,12 +1293,16 @@ export function InputPanel({
                         className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-rose-600 transition shrink-0"
                       >
                         <X className="h-4 w-4" />
-                        <span>Remove</span>
+                        <span>{copy.removeLabel}</span>
                       </button>
                     </div>
                     <audio controls src={audioPreviewUrl} className="w-full h-9" />
                   </div>
                 )}
+
+                <p className="text-[11px] text-slate-500">
+                  {copy.recordingConsentNote}
+                </p>
 
                 {clientAudioError && (
                   <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
@@ -1223,7 +1319,7 @@ export function InputPanel({
                       {copy.audioContextLabel}
                     </label>
                     <div className="flex flex-wrap gap-1.5">
-                      {VISHING_CONTEXT_CHIPS.map((chip) => (
+                      {copy.vishingChips.map((chip) => (
                         <button
                           key={chip}
                           type="button"
@@ -1246,7 +1342,7 @@ export function InputPanel({
                         e.preventDefault();
                       }
                     }}
-                    placeholder="e.g., Unknown +91 number claiming Mumbai Police digital arrest on WhatsApp call"
+                    placeholder={copy.audioContextPlaceholder}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-700/15 transition"
                   />
                 </div>
@@ -1269,7 +1365,10 @@ export function InputPanel({
               <span>{copy.groundingToggle}</span>
             </label>
 
-            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+            <label
+              className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none"
+              title={copy.autoSpeakWarning}
+            >
               <input
                 type="checkbox"
                 checked={autoSpeak}
@@ -1308,6 +1407,12 @@ export function InputPanel({
             </button>
           </div>
         </div>
+
+        {autoSpeak && (
+          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-1.5">
+            {copy.autoSpeakWarning}
+          </p>
+        )}
 
         {error && (
           <div

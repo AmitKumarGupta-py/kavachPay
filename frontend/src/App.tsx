@@ -15,7 +15,7 @@ import {
   analyzeTextStream,
   HttpApiError,
 } from "./api";
-import { HeaderBanner } from "./components/HeaderBanner";
+import { HeaderBanner, type HealthLimits } from "./components/HeaderBanner";
 import {
   InputPanel,
   type InputTab,
@@ -29,8 +29,10 @@ import { RECOVERY_COPY } from "./data/recoveryGuide";
 import { SAMPLE_SCENARIOS } from "./data/samples";
 import { UI_COPY, LANGUAGE_OPTIONS, type AppLanguage } from "./i18n";
 import type { AnalysisResponse, RiskCategory, SampleScenario } from "./types";
+import { redactDigitsForHistory } from "./utils/urlSafety";
 
 const HISTORY_STORAGE_KEY = "kavachpay_session_history_v1";
+const PRIVACY_MODE_KEY = "kavachpay_privacy_mode_v1";
 const LANGUAGE_STORAGE_KEY = "kavachpay_language_v1";
 const MAX_HISTORY_ITEMS = 6;
 
@@ -53,6 +55,22 @@ function loadSavedLanguage(): AppLanguage {
     // Ignore storage errors
   }
   return "en";
+}
+
+function loadPrivacyMode(): boolean {
+  try {
+    return localStorage.getItem(PRIVACY_MODE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function savePrivacyMode(enabled: boolean): void {
+  try {
+    localStorage.setItem(PRIVACY_MODE_KEY, enabled ? "1" : "0");
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function loadSessionHistory(): ScanHistoryEntry[] {
@@ -123,8 +141,12 @@ export function App() {
   const [streamStage, setStreamStage] = useState<string>("reading");
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [privacyMode, setPrivacyMode] = useState<boolean>(() =>
+    loadPrivacyMode()
+  );
+  const [backendLimits, setBackendLimits] = useState<HealthLimits>({});
   const [history, setHistory] = useState<ScanHistoryEntry[]>(() =>
-    loadSessionHistory()
+    loadPrivacyMode() ? [] : loadSessionHistory()
   );
 
   const abortRef = useRef<AbortController | null>(null);
@@ -154,9 +176,11 @@ export function App() {
     label: string,
     sourceText: string | null
   ) => {
+    if (privacyMode) return;
+    const redacted = redactDigitsForHistory(label);
     const entry: ScanHistoryEntry = {
       id: data.analysis_id,
-      label: label.length > 36 ? `${label.slice(0, 36)}…` : label,
+      label: redacted.length > 36 ? `${redacted.slice(0, 36)}…` : redacted,
       riskCategory: data.risk_category,
       timestamp: new Date().toLocaleTimeString([], {
         hour: "2-digit",
@@ -171,6 +195,18 @@ export function App() {
         MAX_HISTORY_ITEMS
       );
       saveSessionHistory(next);
+      return next;
+    });
+  };
+
+  const togglePrivacyMode = () => {
+    setPrivacyMode((prev) => {
+      const next = !prev;
+      savePrivacyMode(next);
+      if (next) {
+        setHistory([]);
+        saveSessionHistory([]);
+      }
       return next;
     });
   };
@@ -212,6 +248,7 @@ export function App() {
     const controller = beginRequest();
     setAnalyzedText(content);
     setStreamStatus(copy.analyzing);
+    let streamProgressed = false;
     try {
       let data: AnalysisResponse;
       try {
@@ -221,15 +258,23 @@ export function App() {
           {
             signal: controller.signal,
             onStatus: (stage, msg) => {
+              streamProgressed = true;
               setStreamStage(stage);
               setStreamStatus(msg);
             },
-            onThinkingDelta: (delta) => setLiveThinking((prev) => prev + delta),
+            onThinkingDelta: (delta) => {
+              streamProgressed = true;
+              setLiveThinking((prev) => prev + delta);
+            },
           },
           language
         );
       } catch (streamErr) {
-        if (controller.signal.aborted || streamErr instanceof HttpApiError) {
+        if (
+          controller.signal.aborted ||
+          streamErr instanceof HttpApiError ||
+          streamProgressed
+        ) {
           throw streamErr;
         }
         setStreamStage("extracting");
@@ -238,8 +283,8 @@ export function App() {
       }
       if (!controller.signal.aborted) {
         setResult(data);
-        if (!liveThinking && data.agent_thinking) {
-          setLiveThinking(data.agent_thinking);
+        if (data.agent_thinking) {
+          setLiveThinking((prev) => prev || data.agent_thinking || "");
         }
         recordHistory(
           data,
@@ -269,6 +314,7 @@ export function App() {
     const controller = beginRequest();
     setAnalyzedText(null);
     setStreamStatus(statusMessage);
+    let streamProgressed = false;
     try {
       let data: AnalysisResponse;
       try {
@@ -279,15 +325,23 @@ export function App() {
           {
             signal: controller.signal,
             onStatus: (stage, msg) => {
+              streamProgressed = true;
               setStreamStage(stage);
               setStreamStatus(msg);
             },
-            onThinkingDelta: (delta) => setLiveThinking((prev) => prev + delta),
+            onThinkingDelta: (delta) => {
+              streamProgressed = true;
+              setLiveThinking((prev) => prev + delta);
+            },
           },
           language
         );
       } catch (streamErr) {
-        if (controller.signal.aborted || streamErr instanceof HttpApiError) {
+        if (
+          controller.signal.aborted ||
+          streamErr instanceof HttpApiError ||
+          streamProgressed
+        ) {
           throw streamErr;
         }
         setStreamStage("extracting");
@@ -302,8 +356,8 @@ export function App() {
       }
       if (!controller.signal.aborted) {
         setResult(data);
-        if (!liveThinking && data.agent_thinking) {
-          setLiveThinking(data.agent_thinking);
+        if (data.agent_thinking) {
+          setLiveThinking((prev) => prev || data.agent_thinking || "");
         }
         recordHistory(data, targetFile.name, null);
         scrollToResult();
@@ -321,9 +375,14 @@ export function App() {
     }
   };
 
-  const runFileAnalysis = async () => {
+  const runFileAnalysis = async (qrPayloads?: string[]) => {
     if (!selectedFile) return;
-    await runMediaAnalysis(selectedFile, fileContext, copy.analyzing);
+    const qrBlock =
+      qrPayloads && qrPayloads.length > 0
+        ? `Decoded QR payload(s): ${qrPayloads.join(" | ")}`
+        : "";
+    const mergedContext = [fileContext.trim(), qrBlock].filter(Boolean).join("\n");
+    await runMediaAnalysis(selectedFile, mergedContext, copy.analyzing);
   };
 
   const runAudioAnalysis = async () => {
@@ -402,6 +461,7 @@ export function App() {
         language={language}
         onLanguageChange={setLanguage}
         onOpenRecoveryGuide={() => setRecoveryOpen(true)}
+        onLimitsLoaded={setBackendLimits}
       />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
@@ -434,6 +494,9 @@ export function App() {
           onAutoSpeakChange={setAutoSpeak}
           loading={loading}
           error={error}
+          modalOpen={recoveryOpen}
+          maxTextChars={backendLimits.maxTextChars}
+          maxUploadBytes={backendLimits.maxUploadBytes}
           onSubmitText={() => {
             const matchedSample = SAMPLE_SCENARIOS.find(
               (s) => s.id === activeSampleId
@@ -446,14 +509,14 @@ export function App() {
                 : undefined
             );
           }}
-          onSubmitFile={() => void runFileAnalysis()}
+          onSubmitFile={(qrPayloads) => void runFileAnalysis(qrPayloads)}
           onSubmitAudio={() => void runAudioAnalysis()}
           onCancel={handleCancel}
           onRetry={handleRetry}
         />
 
-        {/* Recent Session Scans Bar */}
-        {history.length > 0 && (
+        {/* Recent Session Scans Bar & Privacy Mode Toggle */}
+        {(history.length > 0 || privacyMode) && (
           <section
             aria-label="Recent scans in this session"
             className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5"
@@ -461,38 +524,52 @@ export function App() {
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                 <History className="h-3.5 w-3.5 text-slate-500" />
-                {copy.recentScans}
+                {privacyMode ? copy.privacyModeOn : copy.recentScans}
               </span>
-              {history.map((entry) => {
-                const style = HISTORY_PILL_STYLE[entry.riskCategory];
-                const Icon = style.Icon;
-                const isSelected = result?.analysis_id === entry.id;
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleSelectHistory(entry)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${
-                      style.badge
-                    } ${isSelected ? "ring-2 ring-slate-900/20 font-semibold" : ""}`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="max-w-[160px] truncate">{entry.label}</span>
-                    <span className="text-[10px] opacity-70">{entry.timestamp}</span>
-                  </button>
-                );
-              })}
+              {!privacyMode &&
+                history.map((entry) => {
+                  const style = HISTORY_PILL_STYLE[entry.riskCategory];
+                  const Icon = style.Icon;
+                  const isSelected = result?.analysis_id === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleSelectHistory(entry)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                        style.badge
+                      } ${isSelected ? "ring-2 ring-slate-900/20 font-semibold" : ""}`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="max-w-[160px] truncate">{entry.label}</span>
+                      <span className="text-[10px] opacity-70">{entry.timestamp}</span>
+                    </button>
+                  );
+                })}
             </div>
-            <button
-              type="button"
-              onClick={handleClearHistory}
-              disabled={loading}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-rose-600 transition"
-            >
-              <Trash2 className="h-3 w-3" />
-              <span>{copy.clear}</span>
-            </button>
+            <div className="flex items-center gap-3">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={!privacyMode}
+                  onChange={togglePrivacyMode}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                />
+                <span>{copy.privacyModeLabel}</span>
+              </label>
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearHistory}
+                  disabled={loading}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-rose-600 transition"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span>{copy.clear}</span>
+                </button>
+              )}
+            </div>
           </section>
         )}
 
@@ -592,7 +669,7 @@ export function App() {
       <footer className="mt-8 border-t border-slate-200/80 bg-white/80 backdrop-blur-xs">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-500">
           <p className="font-medium text-slate-600">
-            KavachPay AI — Decision-support triage only • Never share OTPs or enter UPI PIN to receive money
+            {copy.footerTagline}
           </p>
           <div className="flex flex-wrap items-center gap-3 font-semibold">
             <button
