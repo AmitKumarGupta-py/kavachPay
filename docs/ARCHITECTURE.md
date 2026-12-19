@@ -13,6 +13,7 @@ flowchart TB
         PS["Offline Pre-Scan\n(URLs, UPI, GSTIN, Cues)"]
         STT["Web Speech API STT\n& MediaRecorder (up to 90s)"]
         TTS["speechSynthesis TTS\n(Read Aloud Verdict)"]
+        REC["Victim Recovery Modal\n& Local UTR Report Builder"]
         HIST["Session History\n(sessionStorage, max 6)"]
         UI --> PS
         STT --> UI
@@ -115,5 +116,10 @@ If a buffering proxy drops or breaks the SSE transport (non-HTTP network error),
 3. **Spoken Readout (`speechSynthesis`):** Reads the localized headline, summary, top flags, and immediate action aloud using a matching Indian locale voice.
 
 ### 5. Multilingual Localization Architecture (`en`, `hi`, `mr`, `ta`, `te`, `bn`)
-- **Frontend (`frontend/src/i18n.ts`):** Localizes every UI string, scenario card title/badge, tab, button, checklist label, and BCP-47 voice locale (`en-IN`, `hi-IN`, `mr-IN`, `ta-IN`, `te-IN`, `bn-IN`). Persisted in `localStorage` and mirrored to `<html lang>`.
+- **Frontend (`frontend/src/i18n.ts` & `frontend/src/data/recoveryGuide.ts`):** Localizes every UI string, scenario card title/badge, tab, button, checklist label, Victim Recovery Guide modal, report-builder fields, and BCP-47 voice locale (`en-IN`, `hi-IN`, `mr-IN`, `ta-IN`, `te-IN`, `bn-IN`). Persisted in `localStorage` and mirrored to `<html lang>`.
 - **Backend (`backend/app/i18n.py`):** Instructs Gemini to write `input_summary` and `uncertainties` in the selected language while keeping verbatim evidence spans, transcripts, URLs, UPI IDs, phone numbers, and GSTINs untouched. Deterministic rule titles/explanations, safe signals, recommended actions, 1930 report draft labels, fallback notices, and disclaimer are translated server-side.
+
+### 6. Client-Only Victim Recovery & Complaint Privacy
+- **Always-available Recovery Guide (`RecoveryGuideModal.tsx`):** Reachable from the header, `HIGH_RISK` verdict banner, report draft card, and footer without requiring a prior scan. Guides victims through the **Golden Hour (0–2 hrs)**, all 5 official Indian escalation portals (`1930`, `cybercrime.gov.in`, `npci.org.in`, `Chakshu`, `cms.rbi.org.in`), RBI's 3-working-day zero-liability policy, a 7-item evidence checklist, and recovery-scammer warnings.
+- **Zero-upload UTR Builder (`ReportDraftCard.tsx`):** Optional victim transaction fields (12-digit UTR, amount lost in ₹, date/time, bank/UPI app) are formatted strictly in browser memory and merged into the copyable draft — they are **never** transmitted to or logged by the backend.
+- **Streamlined Verdict UI:** The verbose `Decision Trace` panel has been removed from the UI in favor of scannable left-accent indicator cards, semantically tinted KPI tiles, and the collapsible live **Agent Think Mode** panel, while `decision_trace` remains in the API JSON payload for programmatic auditability.

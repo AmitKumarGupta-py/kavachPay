@@ -1,6 +1,6 @@
 # API Reference — KavachPay AI
 
-All API endpoints are served from the same HTTPS origin as the frontend (`https://kavachpayai.cloud.run` in production, `http://127.0.0.1:8080` locally).
+All API endpoints are served from the same HTTPS origin as the frontend (`https://aikavachpay.cloud.run` in production, `http://127.0.0.1:8080` locally).
 
 ---
 
@@ -46,7 +46,7 @@ Unsupported or omitted values safely normalize to `"en"`.
 ## 1. `GET /health`
 
 ```bash
-curl https://kavachpayai.cloud.run/health
+curl https://aikavachpay.cloud.run/health
 ```
 
 ```json
@@ -78,7 +78,7 @@ curl https://kavachpayai.cloud.run/health
 
 **Example:**
 ```bash
-curl -X POST https://kavachpayai.cloud.run/api/v1/analyze/text \
+curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/text \
   -H "Content-Type: application/json" \
   -d '{"content":"आप डिजिटल अरेस्ट में हैं, फोन मत काटना","verification_requested":false,"language":"hi"}'
 ```
@@ -98,7 +98,7 @@ curl -X POST https://kavachpayai.cloud.run/api/v1/analyze/text \
 
 **Example (Audio Vishing Analysis):**
 ```bash
-curl -X POST https://kavachpayai.cloud.run/api/v1/analyze/file \
+curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/file \
   -F "file=@call-recording.wav" \
   -F "verification_requested=false" \
   -F "context=Unknown caller claiming Mumbai Police" \
@@ -151,6 +151,8 @@ curl -X POST https://kavachpayai.cloud.run/api/v1/analyze/file \
   "disclaimer": "..."
 }
 ```
+
+> **Note:** `decision_trace` continues to be returned by the API for programmatic auditability and automated testing, even though it is no longer rendered as a separate box in the web UI. Victim transaction details added via the UI's **Add Transaction Details** builder (UTR, amount, date/time, bank/UPI app) stay purely client-side and are never sent to the API.
 
 ### `risk_category` Values
 - `HIGH_RISK`: `>= 1` high-severity rule OR `>= 2` medium-severity rules triggered.

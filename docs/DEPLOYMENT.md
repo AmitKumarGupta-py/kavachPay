@@ -84,13 +84,14 @@ In **Google Cloud Console → Cloud Run → Your Service → Edit Continuous Dep
 
 1. **Health endpoint:**
    ```bash
-   curl https://kavachpayai.cloud.run/health
+   curl https://aikavachpay.cloud.run/health
    # Expected: {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true}
    ```
 2. **UI loads cleanly:** Header badge shows green **AI Shield Online**.
 3. **Scenario smoke test:** Click a scenario card → confirm it **loads without auto-running** → press **Analyze Risk**.
 4. **Voice / Call Shield test:** Open **Voice / Call Shield** on HTTPS, confirm microphone prompt works (enabled via `Permissions-Policy: microphone=(self)`), and test **Read Aloud**.
-5. **Multilingual test:** Switch header language to `हिन्दी (Hindi)` or another Indian language and confirm UI, verdict labels, and voice locale update together.
+5. **Multilingual test:** Switch header language to `हिन्दी (Hindi)` or another Indian language and confirm UI, verdict labels, recovery guide modal, and voice locale update together.
+6. **Victim Recovery Guide & Report Builder test:** Click **Already Scammed?** in the header to verify the modal (`1930`, `cybercrime.gov.in`, `npci.org.in`, `Chakshu`, `cms.rbi.org.in`) and interactive checklist, then expand **Add Transaction Details** inside a `HIGH_RISK` report draft to confirm UTR/amount/date/bank merge cleanly into the copied complaint.
 
 ---
 

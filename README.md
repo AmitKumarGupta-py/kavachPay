@@ -1,6 +1,6 @@
 # KavachPay AI — UPI, Phishing, Voice & Invoice Scam Shield
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-kavachpayai.cloud.run-0f172a?style=flat-square&logo=googlecloud)](https://kavachpayai.cloud.run)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-aikavachpay.cloud.run-0f172a?style=flat-square&logo=googlecloud)](https://aikavachpay.cloud.run)
 [![Gemini](https://img.shields.io/badge/Powered%20by-Gemini%20(gemini--4--hydrogen)-4285F4?style=flat-square&logo=googlegemini)](https://ai.google.dev/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.12-009688?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript%20%2B%20Vite-61DAFB?style=flat-square&logo=react)](https://react.dev/)
@@ -9,7 +9,7 @@
 
 **KavachPay AI** is a full-stack, multilingual, voice-interactive Indian financial fraud and risk triage web application. It combines **Gemini (`gemini-4-hydrogen`)** via the official `google-genai` SDK with a **deterministic Python fraud & GSTIN/invoice arithmetic audit engine**, optional **Google Search grounding**, and a single-container React + FastAPI deployment on **Google Cloud Run**.
 
-**Live App:** [https://kavachpayai.cloud.run](https://kavachpayai.cloud.run)
+**Live App:** [https://aikavachpay.cloud.run](https://aikavachpay.cloud.run)
 
 > **Safety Boundary:** KavachPay AI is a heuristic fraud-triage decision-support tool — **not** a calibrated fraud probability or legal determination. It never initiates, blocks, or reverses payments, never fetches user-submitted URLs on the backend, and keeps `GEMINI_API_KEY` strictly server-side.
 
@@ -32,6 +32,9 @@
 ### Ready-to-Use 1930 Incident Reporting Draft
 ![Structured Incident Reporting Draft for National Cybercrime Helpline 1930, cybercrime.gov.in, and Chakshu](docs/screenshots/05-incident-report-draft.png)
 
+### Victim Recovery Guide (India) Modal
+![Multilingual Victim Recovery Guide modal showing Golden Hour 0-2 hour steps, Call 1930 Now, and all 5 official Indian reporting portals](docs/screenshots/06-victim-recovery-guide.png)
+
 ---
 
 ## Key Features
@@ -51,8 +54,12 @@
 - **Controlled Google Search Grounding**
   - Optional live verification via `google-genai` Google Search tool; citation links are extracted strictly from `grounding_metadata.grounding_chunks`, cached with TTL, and never falsify corroboration for phone-only claims.
 - **Interactive Verdict Cockpit & Reporting**
-  - Clickable **"Why"** trigger chips and **inline highlighted evidence** (in both submitted text and extracted call audio transcripts) that scroll directly to the matching rule card.
-  - Severity filter pills (`All`, `High`, `Medium`, `Low`), **Interactive Safety Checklist** (`X/Y done`), **Recent Scans** strip (`sessionStorage`, up to 6 scans), **Copy Family Alert**, **Export `.txt`**, and a structured **1930 / `cybercrime.gov.in` / Chakshu** incident reporting draft.
+  - Clean, scannable layout with semantically tinted KPI breakdown tiles, left-accent severity indicator cards (`border-l-4`), clickable **"Why"** trigger chips, and **inline highlighted evidence** (in both submitted text and extracted call audio transcripts) that scroll directly to the matching rule card.
+  - Severity filter pills (`All`, `High`, `Medium`, `Low`), **Interactive Safety Checklist** (`X/Y done`), **Recent Scans** strip (`sessionStorage`, up to 6 scans), **Copy Family Alert**, and **Export `.txt`**.
+  - **Submission-Ready 1930 Complaint Builder:** Inside the Incident Reporting Draft card, expand **"Add Transaction Details"** to merge your **12-digit UTR / Ref No.**, **Amount Lost (₹)**, **Date & Time**, and **Your Bank / UPI App** strictly inside your browser (never sent to any server), with direct links to **`cybercrime.gov.in`**, **NPCI UPI Dispute (`npci.org.in`)**, **Chakshu (`sancharsaathi.gov.in/sfc/`)**, and **RBI Ombudsman (`cms.rbi.org.in`)**.
+- **Built-In "Already Scammed?" Victim Recovery Guide (India)**
+  - Accessible anytime (even before running a scan) from the header, `HIGH_RISK` verdict banner, report draft card, and footer — localized in all 6 languages.
+  - Covers **Golden Hour (0–2 hrs)** immediate actions + 1-click `Call 1930 Now`, all 5 official reporting/escalation portals, **RBI 3-working-day Zero-Liability** guidance (including OTP/PIN nuance & Cyber Cell release orders), an interactive **7-item evidence checklist** (`X/7 ready`), and a **Beware of Recovery Scammers** warning.
 - **Graceful Partial Fallback**
   - If Gemini is temporarily unavailable or rate-limited (`HTTP 429`), text analysis automatically returns `status: "partial_fallback"` using the deterministic rules, URL parser, and GSTIN checks.
 
@@ -117,6 +124,7 @@ GeminiSprint/
 │   ├── ARCHITECTURE.md
 │   ├── API.md
 │   ├── DEPLOYMENT.md
+│   ├── VICTIM_RECOVERY_GUIDE.md
 │   └── screenshots/            # Live UI screenshots embedded in README
 ├── backend/
 │   ├── requirements.txt
@@ -146,14 +154,17 @@ GeminiSprint/
         ├── api.ts              # Fetch & SSE stream client with fallback
         ├── i18n.ts             # Frontend translations & BCP-47 locale map (6 languages)
         ├── types.ts
-        ├── data/samples.ts     # 5 curated Indian scam, vishing & safe control scenarios
+        ├── data/
+        │   ├── samples.ts          # 5 curated Indian scam, vishing & safe control scenarios
+        │   └── recoveryGuide.ts    # Multilingual Victim Recovery Guide & portal data
         └── components/
-            ├── HeaderBanner.tsx    # Live /health status, language dropdown, 1930 button
-            ├── SampleBar.tsx       # 5 scenario loader cards (manual analyze trigger)
-            ├── InputPanel.tsx      # Text, Screenshot/PDF & Voice/Call Shield tabs
-            ├── ResultDashboard.tsx # Verdict hero, TTS, highlights, filters, checklist
-            ├── ReportDraftCard.tsx # 1930 / cybercrime.gov.in / Chakshu draft card
-            └── ThinkingPanel.tsx   # Live Gemini reasoning viewer
+            ├── HeaderBanner.tsx        # Live /health status, language dropdown, Already Scammed? & 1930 buttons
+            ├── SampleBar.tsx           # 5 scenario loader cards (manual analyze trigger)
+            ├── InputPanel.tsx          # Text, Screenshot/PDF & Voice/Call Shield tabs
+            ├── ResultDashboard.tsx     # Verdict hero, TTS, highlights, KPI tiles, filters, checklist
+            ├── ReportDraftCard.tsx     # 1930 draft + local UTR/amount/date/bank builder & portal links
+            ├── RecoveryGuideModal.tsx  # Multilingual Golden Hour, RBI rules & evidence checklist modal
+            └── ThinkingPanel.tsx       # Live Gemini reasoning viewer
 ```
 
 ---
