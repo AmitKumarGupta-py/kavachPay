@@ -9,11 +9,21 @@ KavachPay AI deploys as a single non-root container image built from the reposit
 | Variable | Default | Required | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | `""` | **Yes** | Server-only Gemini API key (store in Secret Manager) |
-| `GEMINI_MODEL` | `gemini-4-hydrogen` | No | Active Gemini model ID |
+| `GEMINI_MODEL` | `gemini-4-hydrogen` | No | Active Gemini extraction/grounding model ID |
+| `GEMINI_TTS_MODEL` | `gemini-3.8-flash-lite-tts` | No | Optional Gemini TTS model ID (`v1beta`) for `/api/v1/tts` |
+| `TTS_MAX_CHARS` | `600` | No | Max characters sent to `/api/v1/tts` |
 | `MAX_UPLOAD_BYTES` | `5242880` (5 MB) | No | Max screenshot/PDF/audio upload size |
 | `MAX_TEXT_CHARS` | `12000` | No | Max text/context length |
+| `MAX_AUDIO_DURATION_SECONDS` | `300` | No | Approx max WAV/CBR MP3 duration |
+| `MAX_PDF_PAGES` | `20` | No | Max PDF page count |
+| `MAX_IMAGE_PIXELS` | `25000000` | No | Max decoded image pixel count |
+| `MAX_IMAGE_DIMENSION` | `10000` | No | Max single image width/height (px) |
 | `REQUEST_TIMEOUT_SECONDS` | `45` | No | Total timeout per Gemini extraction |
-| `RATE_LIMIT_PER_MINUTE` | `20` | No | Per-IP sliding-window limit (`0` disables) |
+| `GEMINI_MAX_CONCURRENCY` | `8` | No | Bounded worker pool size for Gemini SDK calls |
+| `RATE_LIMIT_PER_MINUTE` | `20` | No | Per-IP text/general limit (`0` disables all limits) |
+| `UPLOAD_RATE_LIMIT_PER_MINUTE` | `10` | No | Stricter per-IP limit for uploads & `/api/v1/tts` |
+| `TRUSTED_PROXY_HOPS` | `1` | No | Rightmost `X-Forwarded-For` hop count (anti-spoofing) |
+| `ENABLE_HSTS` | `true` | No | Emit `Strict-Transport-Security` on HTTPS requests |
 | `ALLOWED_ORIGINS` | `""` | No | Optional comma-separated CORS origins (not needed for same-origin Cloud Run) |
 | `FRONTEND_DIST_DIR` | `/app/frontend_dist` | No | Built React SPA directory inside container |
 | `PORT` | `8080` | No | Automatically injected by Cloud Run |
@@ -82,16 +92,18 @@ In **Google Cloud Console → Cloud Run → Your Service → Edit Continuous Dep
 
 ## Post-Deploy Verification Checklist
 
-1. **Health endpoint:**
+1. **Health endpoints:**
    ```bash
    curl https://aikavachpay.cloud.run/health
-   # Expected: {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true}
+   # Expected: {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true,"tts_available":true,...}
+   curl https://aikavachpay.cloud.run/health/ready
    ```
-2. **UI loads cleanly:** Header badge shows green **AI Shield Online**.
-3. **Scenario smoke test:** Click a scenario card → confirm it **loads without auto-running** → press **Analyze Risk**.
-4. **Voice / Call Shield test:** Open **Voice / Call Shield** on HTTPS, confirm microphone prompt works (enabled via `Permissions-Policy: microphone=(self)`), and test **Read Aloud**.
-5. **Multilingual test:** Switch header language to `हिन्दी (Hindi)` or another Indian language and confirm UI, verdict labels, recovery guide modal, and voice locale update together.
-6. **Victim Recovery Guide & Report Builder test:** Click **Already Scammed?** in the header to verify the modal (`1930`, `cybercrime.gov.in`, `npci.org.in`, `Chakshu`, `cms.rbi.org.in`) and interactive checklist, then expand **Add Transaction Details** inside a `HIGH_RISK` report draft to confirm UTR/amount/date/bank merge cleanly into the copied complaint.
+2. **UI & PWA check:** Header badge shows green **AI Shield Online**, `manifest.json` and `sw.js` load cleanly (`200 OK`) for installable offline support.
+3. **Scenario & QR smoke test:** Click a scenario card → confirm it **loads without auto-running** → press **Analyze Risk**. Test uploading a QR image to confirm offline `BarcodeDetector`/`jsQR` preview renders.
+4. **Voice / Call Shield & TTS test:** Open **Voice / Call Shield** on HTTPS, confirm microphone prompt, live volume meter, Speakerphone toggle, `.opus`/`.wav` upload, **Read Aloud**, and opt-in **AI Voice** (`/api/v1/tts`).
+5. **Multilingual & RTL test:** Switch language to `हिन्दी`, `Hinglish`, and `اردو (Urdu)` (`dir="rtl"`) and confirm UI, verdict labels, recovery guide modal, and localized sample previews update together.
+6. **Victim Recovery Guide & Multi-UTR Builder test:** Click **Already Scammed?** in the header to verify search across all 14 verified banks, DigiSaathi/UPI links, and persisted checklist. Expand **Add Transaction Details** inside a `HIGH_RISK` draft to test multi-row UTRs, loss totaling, defang toggle, **Alert Poster PNG**, and **Print / PDF**.
+7. **Security headers check:** Confirm `Content-Security-Policy`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy`, and `Cache-Control: no-store` (on `/api/*`).
 
 ---
 
@@ -102,7 +114,7 @@ In **Google Cloud Console → Cloud Run → Your Service → Edit Continuous Dep
 **Fix (already applied in this repo):**
 - `.gitignore` excludes `**/node_modules/`, `**/.venv/`, `frontend/dist/`, `__pycache__/`, and `.env*`.
 - `.dockerignore` uses recursive globs (`**/node_modules`, `frontend/node_modules`, `**/.venv`, `backend/.venv`, `docs`).
-- `Dockerfile` explicitly copies only config files and `frontend/src` after `RUN npm ci`.
+- `Dockerfile` explicitly copies config files, `frontend/public`, and `frontend/src` after `RUN npm ci`.
 
 ### 2. `ToRiptideContainer: got 1 Manifest.Layers vs 0 ConfigFile.RootFS.DiffIDs`
 **Cause:** Cloud Run was pointed at an untagged **OCI provenance/attestation artifact** (`application/vnd.in-toto.provenance+dsse`, ~14 KB, empty `{}` config hash `sha256:44136fa3...`) instead of the actual runnable `linux/amd64` container image (~69 MB, `application/vnd.docker.distribution.manifest.v2+json`).

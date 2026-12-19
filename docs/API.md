@@ -23,14 +23,22 @@ All API endpoints are served from the same HTTPS origin as the frontend (`https:
 
 Unsupported or omitted values safely normalize to `"en"`.
 
-| Code | Language | Voice Locale |
-| :--- | :--- | :--- |
-| `en`, `hinglish`, `hi`, `mr`, `ta`, `te`, `bn`, `gu`, `kn`, `ml`, `pa`, `or`, `as`, `ur` (RTL) | 14 supported language modes (`en` default) |
-| `hi` | Hindi (`हिन्दी`) | `hi-IN` |
-| `mr` | Marathi (`मराठी`) | `mr-IN` |
-| `ta` | Tamil (`தமிழ்`) | `ta-IN` |
-| `te` | Telugu (`తెలుగు`) | `te-IN` |
-| `bn` | Bengali (`বাংলা`) | `bn-IN` |
+| Code | Language | Voice Locale | ISO 639-1 (AI Voice) |
+| :--- | :--- | :--- | :--- |
+| `en` | English (default) | `en-IN` | `en` |
+| `hinglish` | Hinglish (Simple Hindi+Eng) | `en-IN` | `hi` |
+| `hi` | Hindi (`हिन्दी`) | `hi-IN` | `hi` |
+| `mr` | Marathi (`मराठी`) | `mr-IN` | `mr` |
+| `ta` | Tamil (`தமிழ்`) | `ta-IN` | `ta` |
+| `te` | Telugu (`తెలుగు`) | `te-IN` | `te` |
+| `bn` | Bengali (`বাংলা`) | `bn-IN` | `bn` |
+| `gu` | Gujarati (`ગુજરાતી`) | `gu-IN` | `gu` |
+| `kn` | Kannada (`ಕನ್ನಡ`) | `kn-IN` | `kn` |
+| `ml` | Malayalam (`മലയാളം`) | `ml-IN` | `ml` |
+| `pa` | Punjabi (`ਪੰਜਾਬੀ`) | `pa-IN` | `pa` |
+| `or` | Odia (`ଓଡ଼ିଆ`) | `or-IN` | `or` |
+| `as` | Assamese (`অসমীয়া`) | `as-IN` | `as` |
+| `ur` | Urdu (`اردو`, RTL) | `ur-IN` | `ur` |
 
 ---
 
@@ -57,11 +65,14 @@ curl https://aikavachpay.cloud.run/health
   "status": "ok",
   "model": "gemini-4-hydrogen",
   "api_key_configured": true,
+  "tts_available": true,
   "max_text_chars": 12000,
   "max_upload_bytes": 5242880,
   "max_audio_duration_seconds": 300
 }
 ```
+
+Additional probes: `GET /health/live` (process liveness) and `GET /health/ready` (`503` if `GEMINI_API_KEY` is missing).
 
 ---
 
@@ -80,7 +91,7 @@ curl https://aikavachpay.cloud.run/health
 | :--- | :--- | :--- | :--- |
 | `content` | `string` | Yes | Non-empty after normalization, max `12,000` chars |
 | `verification_requested` | `boolean` | No | Default `false` |
-| `language` | `string` | No | Default `"en"`; one of `en`, `hi`, `mr`, `ta`, `te`, `bn` |
+| `language` | `string` | No | Default `"en"`; any of the 14 supported codes above |
 
 **Example:**
 ```bash
@@ -100,7 +111,7 @@ curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/text \
 | `file` | `UploadFile` | Yes | Supported image/PDF/audio, non-empty, max `5 MB`, magic-byte verified |
 | `verification_requested` | `boolean` | No | Default `false` |
 | `context` | `string` | No | Optional untrusted context, max `12,000` chars |
-| `language` | `string` | No | Default `"en"`; one of `en`, `hi`, `mr`, `ta`, `te`, `bn` |
+| `language` | `string` | No | Default `"en"`; any of the 14 supported codes above |
 
 **Example (Audio Vishing Analysis):**
 ```bash
@@ -113,6 +124,22 @@ curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/file \
 
 ---
 
+## 4. `POST /api/v1/tts`
+
+Opt-in natural Indian-language speech synthesis powered by `GEMINI_TTS_MODEL` (default `gemini-3.8-flash-lite-tts` on `v1beta`). Input text is normalized, PII-redacted via `redact_pii`, and capped at `TTS_MAX_CHARS` (`600` chars). Uses the stricter upload rate-limit bucket and returns `audio/wav` with `Cache-Control: no-store`.
+
+**Request Body:**
+```json
+{
+  "text": "Stop, likely scam. Do not enter your UPI PIN or share OTP.",
+  "language": "hinglish"
+}
+```
+
+**Response:** Binary `audio/wav` (`200 OK`), or `502`/`503`/`504` if TTS is unavailable or unconfigured.
+
+---
+
 ## `AnalysisResponse` Schema
 
 ```json
@@ -120,6 +147,7 @@ curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/file \
   "analysis_id": "8d8e1987-...",
   "status": "completed",
   "language": "en",
+  "detected_language": null,
   "risk_category": "HIGH_RISK",
   "heuristic_level_label": "High Risk Indicators Detected",
   "summary": "...",
@@ -150,6 +178,14 @@ curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/file \
     "helpline": "1930 / cybercrime.gov.in",
     "subject": "Suspected Financial Scam / Phishing Triage Report (...)",
     "body": "..."
+  },
+  "extracted_artifacts": {
+    "urls": ["http://sbi-kyc-verify88.xyz/update"],
+    "upi_ids": ["rahul99@okaxis"],
+    "phone_numbers": ["9876543210"],
+    "gstins": ["27ABCDE1234F1Z0"],
+    "ifsc_codes": ["HDFC0001234"],
+    "sms_headers": ["VM-HDFCBK-S"]
   },
   "transcript_excerpt": null,
   "agent_thinking": "...",
@@ -188,9 +224,9 @@ Responses use `Content-Type: text/event-stream`:
 
 | Code | Meaning |
 | :--- | :--- |
-| `400` | Empty/oversized text, empty file, or spoofed magic bytes / Content-Type mismatch |
+| `400` | Empty/oversized text, empty file, spoofed magic bytes / MIME mismatch, oversized image dimensions, excessive WAV/MP3 duration, or PDF > `MAX_PDF_PAGES` |
 | `413` | Uploaded file exceeds `MAX_UPLOAD_BYTES` (`5 MB`) |
-| `415` | Unsupported file format / MIME type |
-| `429` | Per-IP rate limit exceeded (`RATE_LIMIT_PER_MINUTE`, default `20/min`) |
-| `502` / `504` | Upstream Gemini failure/timeout (file/stream routes; text falls back to `partial_fallback`) |
-| `503` | `GEMINI_API_KEY` is not configured on the backend |
+| `415` | Unsupported file format / MIME type (including rejected `ftyp` brands like `heic`/`avif`/`qt`) |
+| `429` | Per-IP rate limit exceeded (`RATE_LIMIT_PER_MINUTE` default `20/min`; upload/TTS default `10/min`) |
+| `502` / `504` | Upstream Gemini failure/timeout (file/stream/TTS routes; text falls back to `partial_fallback`) |
+| `503` | `GEMINI_API_KEY` (or `GEMINI_TTS_MODEL` on `/api/v1/tts`) is not configured on the backend |

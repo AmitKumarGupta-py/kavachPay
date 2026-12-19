@@ -8,31 +8,35 @@ KavachPay AI is engineered around a strict **defense-in-depth** split: **Gemini 
 
 ```mermaid
 flowchart TB
-    subgraph Browser["Browser Client (React 18 + TypeScript + Vite)"]
-        UI["3-Tab Input UI\n(Text / Screenshot-PDF / Voice-Call Shield)"]
-        PS["Offline Pre-Scan\n(URLs, UPI, GSTIN, Cues)"]
-        STT["Web Speech API STT\n& MediaRecorder (up to 90s)"]
-        TTS["speechSynthesis TTS\n(Read Aloud Verdict)"]
-        REC["Victim Recovery Modal\n& Local UTR Report Builder"]
-        HIST["Session History\n(sessionStorage, max 6)"]
+    subgraph Browser["Browser Client / PWA (React 18 + TypeScript + Vite)"]
+        UI["3-Tab Input UI + Global Drop\n(Text / Screenshot-PDF / Voice-Call Shield)"]
+        QR["Universal Offline QR\n(BarcodeDetector + jsQR + Camera)"]
+        PS["Offline Pre-Scan & Script Detect\n(URLs, UPI, GSTIN, Regional Cues)"]
+        STT["Web Speech API STT\n& MediaRecorder (Mic Meter, 90s)"]
+        TTS["speechSynthesis TTS\n+ Opt-In AI Voice (/api/v1/tts)"]
+        REC["Recovery Guide (14 Banks),\nQuick Wizard & Multi-UTR Builder"]
+        HIST["Session History\n(sessionStorage, Private Mode)"]
+        UI --> QR
         UI --> PS
         STT --> UI
     end
 
     subgraph CloudRun["Google Cloud Run Single Container (Port 8080)"]
         FA["FastAPI Backend\n(non-root appuser)"]
-        SPA["Static SPA Serving\n(/app/frontend_dist)"]
-        VAL["Input Validators\n(Length, MIME, Magic Bytes)"]
-        NORM["Normalizer\n(Unicode/Zero-Width Strip)"]
-        RL["Per-IP Rate Limiter"]
+        SPA["Static SPA + PWA Shell\n(/app/frontend_dist)"]
+        VAL["Media & PDF Validators\n(ftyp, EXIF Strip, Duration, PDF URI/JS)"]
+        NORM["Normalizer & PII Redaction"]
+        RL["Bounded LRU Rate Limiter\n(Rightmost XFF Hop)"]
         PROMPT["Anti-Injection Prompts\n(UNTRUSTED_ARTIFACT Tags)"]
-        GEM["GeminiExtractionService\n(Shared google-genai Client)"]
-        GRD["Google Search Grounding\n(TTL Cache, 300s)"]
-        RULE["Deterministic Rules Engine\n(UPI, Vishing, URL, GSTIN, Math)"]
-        DEC["Decision Builder + i18n\n(en, hi, mr, ta, te, bn)"]
+        GEM["GeminiExtractionService\n(Bounded Pool, HttpOptions Timeout)"]
+        TTSAPI["Gemini TTS (v1beta)\n(gemini-3.8-flash-lite-tts, 600 chars)"]
+        GRD["Google Search Grounding\n(Sanitized Query, TTL Cache 300s)"]
+        RULE["Deterministic Rules Engine\n(UPI/Mandate, .bank.in, DLT, BEC, GSTIN/IFSC)"]
+        DEC["Decision Builder + i18n\n(14 Indian Language Modes)"]
 
         FA --> SPA
         FA --> RL --> VAL --> NORM
+        FA --> TTSAPI
         NORM --> PROMPT --> GEM
         GEM --> GRD
         GEM --> RULE
@@ -77,7 +81,7 @@ sequenceDiagram
     FE-->>User: Verdict Cockpit, highlighted evidence, checklist & optional TTS
 ```
 
-If a buffering proxy drops or breaks the SSE transport (non-HTTP network error), the frontend automatically retries against the equivalent non-streaming endpoint (`/api/v1/analyze/text` or `/api/v1/analyze/file`).
+If a buffering proxy fails before streaming progress begins (non-HTTP network error before any `status`/`thinking` delta), the frontend automatically falls back to the equivalent non-streaming endpoint (`/api/v1/analyze/text` or `/api/v1/analyze/file`) without double-charging mid-stream.
 
 ---
 
@@ -90,12 +94,13 @@ If a buffering proxy drops or breaks the SSE transport (non-HTTP network error),
 ### 2. AI Extraction vs. Deterministic Verdict Boundary
 | Concern | Handled By | Why |
 | :--- | :--- | :--- |
-| Reading messy screenshots, PDFs, call audio, code-switched regional text | Gemini (`gemini-4-hydrogen`) | Multimodal & multilingual understanding across English, Hindi, Hinglish, Marathi, Tamil, Telugu, and Bengali |
-| Fraud indicator triggering & severity (`high`/`medium`/`low`) | Python `rules_engine.py` | Reproducible, auditable, testable rules (28 `pytest` cases) |
+| Reading messy screenshots, PDFs, call audio, code-switched regional text | Gemini (`gemini-4-hydrogen`) | Multimodal & multilingual understanding across 14 Indian language modes plus Romanized regional speech |
+| Fraud indicator triggering & severity (`high`/`medium`/`low`) | Python `rules_engine.py` | Reproducible, auditable, testable rules (44 `pytest` cases) |
 | Final `risk_category` (`HIGH_RISK`, `VERIFY_INDEPENDENTLY`, `SAFE_LOOKING`) | Python `decision_builder.py` | Prevents LLM hallucination or prompt injection from marking a high-risk scam as safe |
-| GSTIN format, state code, mod-36 check digit & invoice arithmetic | Python `Decimal` math | Exact arithmetic (`tolerance > ₹2.00`) and standard Indian GST slab enforcement (`0, 0.25, 3, 5, 12, 18, 28%`) |
-| URL & `upi://pay` inspection | Python `urllib.parse.urlparse` | Zero network I/O (no SSRF risk); detects homoglyphs/punycode, suspicious TLDs, raw IPs, shorteners, and deceptive debit notes |
-| Live web corroboration | Google Search grounding tool | Links pulled strictly from `grounding_metadata.grounding_chunks`; phone-only claims are never falsely marked `corroborated` |
+| GSTIN format, state code, mod-36 check digit, IFSC & invoice arithmetic | Python `Decimal` math | Exact arithmetic (`tolerance > ₹2.00`), 11-char IFSC check, and standard Indian GST slab enforcement (`0, 0.25, 3, 5, 12, 18, 28%`) |
+| URL, `.bank.in`, typosquatting & `upi://pay|collect|mandate` inspection | Python `urllib.parse.urlparse` | Zero network I/O (no SSRF risk); catches homoglyphs/punycode, ASCII lookalikes, `.bank.in` allowlist, shorteners, suspicious TLDs, and AutoPay mandates |
+| Live web corroboration | Google Search grounding tool | Sanitized queries; safe `http(s)` links pulled strictly from `grounding_metadata.grounding_chunks`; official URL + unverified phone/UPI/scam cues are never falsely marked `corroborated` |
+| QR decoding on screenshots & live camera | Browser `BarcodeDetector` + `jsQR` | Pure client-side decoding across Chrome/Edge/Android/Firefox/Safari before sending decoded payloads to backend rules |
 
 ### 3. Security Controls
 - **Prompt-injection isolation:** All user text and context are wrapped in `<UNTRUSTED_ARTIFACT>` / `<UNTRUSTED_CONTEXT>` tags; literal closing tags inside input are escaped (`_neutralize_delimiters`).
@@ -115,15 +120,19 @@ If a buffering proxy drops or breaks the SSE transport (non-HTTP network error),
 - **Safe logging:** Logs token counts and metadata only — never user payloads, audio, or API keys.
 
 ### 4. Voice Phishing (Vishing) & Multimodal Audio Flow
-1. **Live Dictate (`Web Speech API`):** Converts spoken English/Hindi/Marathi/Tamil/Telugu/Bengali straight into editable text in the browser before submission.
-2. **Record / Upload Audio (`MediaRecorder` / file input):** Captures speakerphone audio (up to 90s, max 5 MB) or accepts MP3/WAV/M4A/WEBM/OGG files, verifies magic bytes on the backend, sends bytes directly to Gemini for verbatim `transcript_excerpt` extraction and `vishing_coercion_detected` flagging, then runs deterministic English/Hinglish/Devanagari vishing regex rules on top.
-3. **Spoken Readout (`speechSynthesis`):** Reads the localized headline, summary, top flags, and immediate action aloud using a matching Indian locale voice.
+1. **Live Dictate (`Web Speech API`):** Converts spoken Indian languages straight into editable text in the browser before submission.
+2. **Record / Upload Audio (`MediaRecorder` / file input):** Captures live audio (up to 90s, max 5 MB) with a **live mic volume meter** (`AudioContext` + `AnalyserNode`) and **Speakerphone Call vs. Speaking Myself** echo/noise-suppression preset. Accepts **MP3, WAV, M4A, WEBM, OGG, WhatsApp `.opus`, and Android `.amr`**, verifies magic bytes & duration bounds on the backend, prompts Gemini for `Caller:` / `Victim:` diarized `transcript_excerpt`, lets users **edit & re-check** transcripts inline, and runs multilingual + Romanized vishing regex rules on top.
+3. **Spoken Readout (`speechSynthesis` + opt-in Gemini TTS):** Reads localized verdict summaries aloud in the matching Indian locale voice, warns if the OS lacks an installed regional voice, and provides an opt-in **AI Voice** button (`POST /api/v1/tts` using `gemini-3.8-flash-lite-tts` on `v1beta`, PII-redacted and capped at `600` chars, returning `audio/wav`).
 
-### 5. Multilingual Localization Architecture (`en`, `hi`, `mr`, `ta`, `te`, `bn`)
-- **Frontend (`frontend/src/i18n.ts` & `frontend/src/data/recoveryGuide.ts`):** Localizes every UI string, scenario card title/badge, tab, button, checklist label, Victim Recovery Guide modal, report-builder fields, and BCP-47 voice locale (`en-IN`, `hi-IN`, `mr-IN`, `ta-IN`, `te-IN`, `bn-IN`). Persisted in `localStorage` and mirrored to `<html lang>`.
-- **Backend (`backend/app/i18n.py`):** Instructs Gemini to write `input_summary` and `uncertainties` in the selected language while keeping verbatim evidence spans, transcripts, URLs, UPI IDs, phone numbers, and GSTINs untouched. Deterministic rule titles/explanations, safe signals, recommended actions, 1930 report draft labels, fallback notices, and disclaimer are translated server-side.
+### 5. Multilingual Localization Architecture (14 Indian Language Modes)
+- **Supported modes:** `en`, `hinglish`, `hi`, `mr`, `ta`, `te`, `bn`, `gu`, `kn`, `ml`, `pa`, `or`, `as`, and `ur` (with `dir="rtl"` mirrored onto `<html>`).
+- **Frontend (`frontend/src/i18n.ts`, `recoveryGuide.ts`, `utils/languageDetect.ts`):** Full UI translations for `en`, `hinglish`, `hi`, `mr`, `ta`, `te`, and `bn` with a safe English fallback proxy for secondary UI labels on the additional 7 modes. Includes offline Unicode-block script auto-detection (`Switch to हिन्दी?` pill) and localized scenario previews.
+- **Backend (`backend/app/i18n.py` & `rules_engine.py`):** Instructs Gemini to respond in the chosen language (plain everyday words) while keeping evidence spans, transcripts, URLs, UPI IDs, phones, GSTINs, and IFSCs verbatim. Includes native-script fallback regexes across all supported scripts plus Romanized Tanglish/Tenglish/Manglish/Benglish/Hinglish phrases.
 
-### 6. Client-Only Victim Recovery & Complaint Privacy
-- **Always-available Recovery Guide (`RecoveryGuideModal.tsx`):** Reachable from the header, `HIGH_RISK` verdict banner, report draft card, and footer without requiring a prior scan. Guides victims through the **Golden Hour (0–2 hrs)**, all 5 official Indian escalation portals (`1930`, `cybercrime.gov.in`, `npci.org.in`, `Chakshu`, `cms.rbi.org.in`), RBI's 3-working-day zero-liability policy, a 7-item evidence checklist, and recovery-scammer warnings.
-- **Zero-upload UTR Builder (`ReportDraftCard.tsx`):** Optional victim transaction fields (12-digit UTR, amount lost in ₹, date/time, bank/UPI app) are formatted strictly in browser memory and merged into the copyable draft — they are **never** transmitted to or logged by the backend.
-- **Streamlined Verdict UI:** The verbose `Decision Trace` panel has been removed from the UI in favor of scannable left-accent indicator cards, semantically tinted KPI tiles, and the collapsible live **Agent Think Mode** panel, while `decision_trace` remains in the API JSON payload for programmatic auditability.
+### 6. PWA, Victim Recovery & Complaint Privacy
+- **Installable PWA (`public/manifest.json`, `public/sw.js`):** Caches the static app shell for offline access to the **Recovery Guide**, **14 Verified Bank Helplines**, and **4-Question Quick Check Wizard**. Never caches `/api/*` or `/health`. Registers Android `share_target` prefill (manual Analyze trigger required).
+- **Always-available Recovery Guide (`RecoveryGuideModal.tsx`):** Focus-trapped, accessible modal covering the **Golden Hour (0–2 hrs)**, all 5 official Indian escalation portals, **searchable 14 verified banks** + **NPCI DigiSaathi (`14431`)** & UPI app dispute links, RBI's 3-working-day zero-liability policy, a `localStorage`-persisted 7-item boolean evidence checklist, and recovery-scammer warnings.
+- **Zero-upload Multi-UTR Builder (`ReportDraftCard.tsx`):** Supports up to 10 local transaction rows (UTR, amount, date/time, bank/UPI app) with automatic loss sum, 12-digit UTR format hints, link defanging toggle (default ON), and optional **Verify GSTIN** link — never transmitted to or logged by the backend.
+- **Privacy Mode (`App.tsx`):** Optional **Private Mode (No History)** disables `sessionStorage` scan history; stored history labels redact long digit sequences and UPI IDs.
+- **Client-side Alerts & Exports:** Defanged **Copy / Share Family Alert**, Canvas-generated **Alert Poster PNG**, `@media print` **Print / Save PDF**, enriched `.txt` export, and **one-click copyable extracted identifier chips**.
+- **Streamlined Verdict UI:** The verbose `Decision Trace` panel remains hidden from the UI (still returned in API JSON for programmatic auditability and automated testing), replaced by scannable KPI tiles, left-accent cards, and the collapsible **Agent Think Mode** panel.

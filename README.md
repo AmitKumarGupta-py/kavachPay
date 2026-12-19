@@ -4,8 +4,9 @@
 [![Gemini](https://img.shields.io/badge/Powered%20by-Gemini%20(gemini--4--hydrogen)-4285F4?style=flat-square&logo=googlegemini)](https://ai.google.dev/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Python%203.12-009688?style=flat-square&logo=fastapi)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript%20%2B%20Vite-61DAFB?style=flat-square&logo=react)](https://react.dev/)
-[![Languages](https://img.shields.io/badge/Languages-14%20Indian%20Modes-6366f1?style=flat-square)](#multilingual-support-6-indian-languages)
+[![Languages](https://img.shields.io/badge/Languages-14%20Indian%20Modes-6366f1?style=flat-square)](#multilingual-support-14-indian-modes)
 [![Tests](https://img.shields.io/badge/pytest-44%20passed-16a34a?style=flat-square)](#3-run-backend-tests)
+[![PWA](https://img.shields.io/badge/PWA-Installable%20%2B%20Offline%20Guide-0ea5e9?style=flat-square)](#key-features)
 
 **KavachPay AI** is a full-stack, multilingual, voice-interactive Indian financial fraud and risk triage web application. It combines **Gemini (`gemini-4-hydrogen`)** via the official `google-genai` SDK with a **deterministic Python fraud & GSTIN/invoice arithmetic audit engine**, optional **Google Search grounding**, and a single-container React + FastAPI deployment on **Google Cloud Run**.
 
@@ -39,46 +40,58 @@
 
 ## Key Features
 
-- **Multimodal Scam Triage (3 Input Tabs)**
-  - **Text / URL / UPI:** Paste suspicious SMS, WhatsApp forwards, phishing links, `upi://pay` deep links, or invoice text — with instant offline client-side pre-scanning (URLs, UPI handles, GSTINs, urgency/PIN/OTP cues).
-  - **Screenshot / PDF:** Drag-and-drop, click, or `Ctrl+V` clipboard paste for PNG, JPEG, WEBP, and PDF files (up to 5 MB, magic-byte verified, image dimensions checked, EXIF/metadata stripped, PDF page count/JavaScript/hidden URI annotations audited, and browser-side offline QR code decoding where supported).
-  - **Voice / Call Shield (Vishing):** Live microphone dictation (`Web Speech API`), live speakerphone recording (`MediaRecorder`, up to 90s), or call-audio file upload (`MP3`, `WAV`, `M4A`, `WEBM`, `OGG`, up to 5 MB). Detects Indian voice-phishing scripts such as *"Digital Arrest"*, CBI/ED/Mumbai Police/Customs/TRAI impersonation, *"do not disconnect / don't tell family"*, IVR *"Press 1"* threats, and *"transfer to safe/RBI account"* traps.
-- **Voice-Interactive Readout**
-  - One-click **Read Aloud / Stop Voice** (`speechSynthesis`) plus an optional **Speak verdict aloud** toggle for hands-free and elder-friendly triage, automatically matching the active language voice.
+- **Multimodal Scam Triage (3 Input Tabs + Window Drag-and-Drop)**
+  - **Text / URL / UPI:** Paste suspicious SMS, WhatsApp forwards, phishing links, `upi://pay` / `collect` / `mandate` deep links, or invoice text — with instant offline client-side pre-scanning (URLs, UPI handles, GSTINs, regional/English scam cues) and **input script auto-detection** (*"Switch to हिन्दी?"* pill).
+  - **Screenshot / PDF:** Drag-and-drop (anywhere on the window), click, or `Ctrl+V` clipboard paste for PNG, JPEG, WEBP, and PDF files (up to 5 MB, magic-byte verified, image dimensions checked, pure-Python EXIF/metadata stripping, PDF page-count/JavaScript/hidden `/URI` inspection). Includes **universal offline QR code decoding** (`BarcodeDetector` + `jsQR` fallback for Firefox/Safari), a **Safe Camera QR Inspector** (never opens or pays links), and a visual **UPI Payment / AutoPay Mandate Preview Card**.
+  - **Voice / Call Shield (Vishing):** Live microphone dictation (`Web Speech API`), live recording (`MediaRecorder`, up to 90s) with a **live mic volume meter** and **Speakerphone Call vs. Speaking Myself** mic-constraint preset, or call/WhatsApp audio upload (`MP3`, `WAV`, `M4A`, `WEBM`, `OGG`, **`OPUS`**, **`AMR`**, up to 5 MB). Gemini labels **`Caller:` / `Victim:`** turns in `transcript_excerpt`, which you can **edit & re-check** inline.
+- **Voice-Interactive Readout (Browser + Optional Gemini AI Voice)**
+  - One-click **Read Aloud / Stop Voice** (`speechSynthesis`), missing-voice warning when a browser lacks a regional voice, plus an opt-in **AI Voice** button (`POST /api/v1/tts` via `gemini-3.8-flash-lite-tts` on `v1beta`, PII-redacted, max 600 chars) and optional **Speak verdict aloud** toggle with public/call privacy caution.
 - **Explicit Manual Trigger**
-  - Clicking a scenario card only loads the sample input — analysis **never** auto-runs until you explicitly press **Analyze Risk** (or `Ctrl+Enter` inside the text area).
-- **Deterministic Rules + GSTIN / Invoice Audit Engine**
-  - Python independently verifies UPI PIN-to-receive traps, OTP/CVV/password prompts (ignoring legitimate bank security warnings), remote-access apps (`AnyDesk`, `TeamViewer`, `QuickSupport`, `RustDesk`), unofficial `.apk` links, `upi://pay`/`collect`/`mandate` (AutoPay) deep links, ASCII typosquatting & homoglyph/lookalike domains, RBI `.bank.in` official domain allowlist, investment/task scams, PDF active scripts, 15-character GSTIN state code + mod-36 check digit, GST slab validity, and `Decimal` invoice arithmetic (tolerance `> ₹2.00`).
+  - Clicking a scenario card (with localized previews for `hinglish`, `hi`, `mr`, `ta`, `te`, and `bn`) only loads the sample input — analysis **never** auto-runs until you explicitly press **Analyze Risk** (or `Ctrl+Enter` inside the text area).
+- **Deterministic Rules + GSTIN / IFSC / Invoice Audit Engine**
+  - Python independently verifies UPI PIN-to-receive traps, OTP/CVV/password prompts (ignoring legitimate bank security warnings), remote-access apps (`AnyDesk`, `TeamViewer`, `QuickSupport`, `RustDesk`), unofficial `.apk` & lure attachments (`.pdf.apk`, `.zip`, `.html`, `.vcf`, `.exe`), `upi://pay`/`collect`/`mandate` (AutoPay) deep links, ASCII typosquatting & homoglyph/lookalike domains, RBI **`.bank.in`** official domain allowlist, TRAI DLT promo (`-P`) headers & personal 10-digit numbers sending bank/KYC alerts, vendor bank-account-change (BEC) requests, fake payment screenshot reminders, investment/prepaid task scams, PDF active scripts, 11-char IFSC format, 15-char GSTIN state code + mod-36 check digit, GST slab validity, and `Decimal` invoice arithmetic (tolerance `> ₹2.00`).
 - **Live Gemini Thinking Stream (SSE)**
-  - Streams Gemini thought summaries in real time via Server-Sent Events (`/api/v1/analyze/*/stream`) with a non-streaming fallback if a proxy buffers SSE, paired with an animated pipeline stepper, cancel button, and elapsed timer.
+  - Streams Gemini thought summaries in real time via Server-Sent Events (`/api/v1/analyze/*/stream`) with non-streaming fallback only before stream progress starts (avoiding duplicate quota burn), paired with an animated pipeline stepper, cancel button, and elapsed timer.
 - **Controlled Google Search Grounding**
-  - Optional live verification via `google-genai` Google Search tool; citation links are extracted strictly from `grounding_metadata.grounding_chunks`, cached with TTL, and never falsify corroboration for phone-only claims.
-- **Interactive Verdict Cockpit & Reporting**
-  - Clean, scannable layout with semantically tinted KPI breakdown tiles, left-accent severity indicator cards (`border-l-4`), clickable **"Why"** trigger chips, and **inline highlighted evidence** (in both submitted text and extracted call audio transcripts) that scroll directly to the matching rule card.
-  - Severity filter pills (`All`, `High`, `Medium`, `Low`), **Interactive Safety Checklist** (`X/Y done`), **Recent Scans** strip (`sessionStorage`, up to 6 scans), **Copy Family Alert**, and **Export `.txt`**.
-  - **Submission-Ready 1930 Complaint Builder:** Inside the Incident Reporting Draft card, expand **"Add Transaction Details"** to merge your **12-digit UTR / Ref No.**, **Amount Lost (₹)**, **Date & Time**, and **Your Bank / UPI App** strictly inside your browser (never sent to any server), with direct links to **`cybercrime.gov.in`**, **NPCI UPI Dispute (`npci.org.in`)**, **Chakshu (`sancharsaathi.gov.in/sfc/`)**, and **RBI Ombudsman (`cms.rbi.org.in`)**.
-- **Built-In "Already Scammed?" Victim Recovery Guide (India)**
-  - Accessible anytime (even before running a scan) from the header, `HIGH_RISK` verdict banner, report draft card, and footer — localized in all 6 languages.
-  - Covers **Golden Hour (0–2 hrs)** immediate actions + 1-click `Call 1930 Now`, all 5 official reporting/escalation portals, **RBI 3-working-day Zero-Liability** guidance (including OTP/PIN nuance & Cyber Cell release orders), an interactive **7-item evidence checklist** (`X/7 ready`), and a **Beware of Recovery Scammers** warning.
+  - Optional live verification via `google-genai` Google Search tool with sanitized queries; citation links are extracted strictly from `grounding_metadata.grounding_chunks`, validated for safe `http(s)` URLs, shown with their **real hostname + Official/External badge**, cached with TTL (300s), and never falsely mark official URL + unverified phone/UPI/scam cues as `corroborated`.
+- **Interactive Verdict Cockpit, Elder Mode & Reporting**
+  - Clean scannable layout with KPI tiles, left-accent severity cards, clickable **"Why"** trigger chips, **inline highlighted evidence** (message + editable call transcript), **one-click copyable extracted identifiers** (defanged URLs, UPI IDs, phones, GSTINs, IFSCs, SMS headers), severity filters (`All`, `High`, `Medium`, `Low`), **Interactive Safety Checklist** (`X/Y done`), **Recent Scans** strip (`sessionStorage`, up to 6 scans) with **Private Mode (No History)** toggle and digit redaction.
+  - **Simple / Elder Mode:** Persisted larger typography, taller touch targets, and hidden internal rule codes.
+  - **Family Warning & Exports:** **Copy Family Alert** & native mobile **Share Alert** (defanged URLs), **Alert Poster PNG** (Canvas-generated shareable card for WhatsApp groups), **Print / Save PDF Evidence Packet**, and enriched **Export `.txt`**.
+  - **Multi-Transaction 1930 Complaint Builder:** Inside the Incident Reporting Draft card, expand **"Add Transaction Details"** to add up to 10 UTR/amount/date/bank rows with automatic **Total Reported Loss** sum strictly inside your browser (never sent to any server), a **Defang links** toggle (default ON), and direct links to **`cybercrime.gov.in`**, **NPCI UPI Dispute (`npci.org.in`)**, **Chakshu (`sancharsaathi.gov.in/sfc/`)**, **RBI Ombudsman (`cms.rbi.org.in`)**, and **Verify GSTIN (`services.gst.gov.in/services/searchtp`)**.
+- **Built-In "Already Scammed?" Victim Recovery Guide & Offline Quick Check**
+  - Accessible anytime (even offline via PWA app-shell cache) from the header, `HIGH_RISK` verdict banner, report draft card, and footer.
+  - Covers **Golden Hour (0–2 hrs)** immediate actions + 1-click `Call 1930 Now`, **5 official reporting portals**, a **searchable directory of 14 verified Indian banks' 24×7 toll-free fraud helplines** (`.bank.in` links) + **NPCI DigiSaathi (`14431 / 1800-891-3333`)** & PhonePe/Paytm/GPay dispute links, **RBI 3-working-day Zero-Liability** guidance, a persisted **7-item evidence checklist** (`X/7 ready`), focus-trapped modal accessibility, and a **Beware of Recovery Scammers** warning.
+  - **Offline Quick Check Wizard & 60s Scam Flashcards:** 4-question instant red-flag check plus 5 bite-sized Indian scam flashcards with zero network dependency.
+- **Installable PWA + Android Share Target**
+  - Web app manifest (`manifest.json`), service worker (`sw.js`) caching only the static shell (never `/api/*` or `/health`), and Android `share_target` prefill (still requiring an explicit **Analyze Risk** click).
 - **Graceful Partial Fallback**
-  - If Gemini is temporarily unavailable or rate-limited (`HTTP 429`), text analysis automatically returns `status: "partial_fallback"` using the deterministic rules, URL parser, and GSTIN checks.
+  - If Gemini is temporarily unavailable or rate-limited (`HTTP 429` / `RESOURCE_EXHAUSTED`), text analysis automatically degrades to `status: "partial_fallback"` using deterministic rules, URL/UPI parser, and GSTIN/IFSC checks.
 
 ---
 
-## Multilingual Support (6 Indian Languages)
+## Multilingual Support (14 Indian Modes)
 
-A persistent header language switcher (stored in `localStorage` and mirrored to `<html lang>`) updates UI copy, Gemini summaries/uncertainties, deterministic rule titles/explanations, safe signals, recommended actions, 1930 report draft labels, speech-to-text dictation, and spoken TTS readout — while keeping quoted evidence spans, transcripts, URLs, UPI IDs, phone numbers, and GSTINs **verbatim**.
+A persistent header language switcher (stored in `localStorage` and mirrored to `<html lang>` and `<html dir>`) updates UI copy, Gemini summaries/uncertainties, deterministic rule titles/explanations, safe signals, recommended actions, 1930 report draft labels, speech-to-text dictation, and TTS readout — while keeping quoted evidence spans, transcripts, URLs, UPI IDs, phone numbers, GSTINs, and IFSC codes **verbatim**.
 
-| Code | Language | Native Name | Voice Locale (STT / TTS) |
-| :--- | :--- | :--- | :--- |
-| `en` | English (India) | English | `en-IN` |
-| `hi` | Hindi | हिन्दी | `hi-IN` |
-| `mr` | Marathi | मराठी | `mr-IN` |
-| `ta` | Tamil | தமிழ் | `ta-IN` |
-| `te` | Telugu | తెలుగు | `te-IN` |
-| `bn` | Bengali | বাংলা | `bn-IN` |
+| Code | Language | Native Name | Voice Locale (STT / TTS) | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `en` | English (India) | English | `en-IN` | Default |
+| `hinglish` | Hinglish (Simple) | Hinglish | `en-IN` (AI Voice: `hi`) | Friendly Hindi in Latin script |
+| `hi` | Hindi | हिन्दी | `hi-IN` | Full UI + regex fallback + sample previews |
+| `mr` | Marathi | मराठी | `mr-IN` | Full UI + regex fallback + sample previews |
+| `ta` | Tamil | தமிழ் | `ta-IN` | Full UI + regex fallback + sample previews |
+| `te` | Telugu | తెలుగు | `te-IN` | Full UI + regex fallback + sample previews |
+| `bn` | Bengali | বাংলা | `bn-IN` | Full UI + regex fallback + sample previews |
+| `gu` | Gujarati | ગુજરાતી | `gu-IN` | Verdict/disclaimer + script detect + regex fallback* |
+| `kn` | Kannada | ಕನ್ನಡ | `kn-IN` | Verdict/disclaimer + script detect + regex fallback* |
+| `ml` | Malayalam | മലയാളം | `ml-IN` | Verdict/disclaimer + script detect + regex fallback* |
+| `pa` | Punjabi | ਪੰਜਾਬੀ | `pa-IN` | Verdict/disclaimer + script detect + regex fallback* |
+| `or` | Odia | ଓଡ଼ିଆ | `or-IN` | Verdict/disclaimer + script detect + regex fallback* |
+| `as` | Assamese | অসমীয়া | `as-IN` | Verdict/disclaimer + script detect + regex fallback* |
+| `ur` | Urdu | اردو | `ur-IN` | **RTL layout (`dir="rtl"`)** + verdict/disclaimer + regex fallback* |
 
-The backend also includes Devanagari (`hi`/`mr`) deterministic fallback regex patterns for PIN-to-receive traps, OTP prompts, account-block urgency, and *Digital Arrest* vishing phrases.
+*\*Secondary UI labels cleanly fall back to English via proxy lookup while Gemini summaries, verdict labels, disclaimers, script detection, and fallback regexes operate in the selected language. Deterministic rules also detect Romanized regional phrasing (Hinglish, Manglish/Marathi, Tanglish, Tenglish, Benglish).*
 
 ---
 
@@ -86,13 +99,13 @@ The backend also includes Devanagari (`hi`/`mr`) deterministic fallback regex pa
 
 ```mermaid
 flowchart LR
-    U["Browser (React 18 + Vite + TS)"] -->|"HTTPS Same-Origin\n/api/v1/* & /health"| F["FastAPI (Python 3.12)\nCloud Run Container"]
-    U -.->|"Local Voice APIs\nSTT / MediaRecorder / TTS"| U
-    F --> V["Input Validators\nSize, MIME & Magic Bytes"]
-    V --> G["Gemini Extraction\n(google-genai, SSE Thinking)"]
-    G --> R["Deterministic Python\nRules, URL/UPI & GSTIN Audit"]
+    U["Browser PWA (React 18 + Vite + TS)"] -->|"HTTPS Same-Origin\n/api/v1/* & /health*"| F["FastAPI (Python 3.12)\nCloud Run Container"]
+    U -.->|"Offline Tools\njsQR, Pre-Scan, Quick Check"| U
+    F --> V["Input & Media Validators\nMagic Bytes, EXIF Strip, PDF Audit"]
+    V --> G["Gemini Extraction & TTS\n(google-genai, SSE Thinking, v1beta TTS)"]
+    G --> R["Deterministic Python Rules\nUPI/Mandate, URL, DLT, BEC, GSTIN/IFSC"]
     G --> S["Optional Google Search\nGrounding (TTL Cache)"]
-    R --> D["Decision Builder + i18n\n(en, hi, mr, ta, te, bn)"]
+    R --> D["Decision Builder + i18n\n(14 Indian Language Modes)"]
     S --> D
     D --> U
 ```
@@ -116,7 +129,8 @@ For full architecture diagrams, security controls, and pipeline details, see **[
 
 ```text
 GeminiSprint/
-├── Dockerfile                  # Multi-stage Node 20 + Python 3.12 non-root container
+├── .github/workflows/ci.yml    # GitHub Actions CI (backend pytest + frontend build)
+├── Dockerfile                  # Multi-stage Node 20 + Python 3.12 non-root container (copies public/)
 ├── .dockerignore               # Recursive ignores (excludes node_modules, .venv, docs, .env*)
 ├── .gitignore                  # Excludes dependencies, build outputs, caches, secrets
 ├── README.md
@@ -130,41 +144,57 @@ GeminiSprint/
 │   ├── requirements.txt
 │   ├── requirements-dev.txt
 │   ├── app/
-│   │   ├── main.py             # FastAPI routes, SSE streaming, security headers, SPA serving
-│   │   ├── config.py           # Pydantic settings (GEMINI_API_KEY, GEMINI_MODEL, limits)
-│   │   ├── schemas.py          # Strict Pydantic v2 I/O and extraction schemas
-│   │   ├── validators.py       # Text length, file size, MIME & magic-byte validation
+│   │   ├── main.py             # FastAPI routes, /api/v1/tts, SSE, CSP/HSTS, bounded rate limiter, SPA
+│   │   ├── config.py           # Pydantic settings (models, media limits, proxy hops, HSTS)
+│   │   ├── schemas.py          # Strict Pydantic v2 I/O, ExtractedArtifacts, TtsRequest
+│   │   ├── validators.py       # Magic bytes, ftyp brands, EXIF strip, WAV/MP3 duration, PDF audit
 │   │   ├── normalizer.py       # Unicode/zero-width normalization & PII redaction helpers
-│   │   ├── prompts.py          # Anti-injection <UNTRUSTED_*> extraction prompts
-│   │   ├── gemini_client.py    # Shared google-genai client, retries, timeout & live thinking
-│   │   ├── grounding.py        # Controlled Google Search grounding with TTL cache
-│   │   ├── rules_engine.py     # Deterministic fraud, vishing, URL/UPI & GSTIN/math rules
-│   │   ├── decision_builder.py # Category derivation, actions, 1930 draft & trace builder
-│   │   ├── i18n.py             # Backend translations for en, hi, mr, ta, te, bn
-│   │   └── logging_config.py   # Structured logging without user secrets
+│   │   ├── prompts.py          # Anti-injection prompts + Caller/Victim diarization & BEC/screenshot cues
+│   │   ├── gemini_client.py    # Shared client, HttpOptions timeout, bounded pool, SSE, v1beta TTS
+│   │   ├── grounding.py        # Sanitized Google Search grounding with URI validation & TTL cache
+│   │   ├── rules_engine.py     # Fraud, vishing, UPI/mandate, .bank.in, DLT, BEC, GSTIN/IFSC, 14-lang regex
+│   │   ├── decision_builder.py # Category derivation, merged artifacts, detected_language, 1930 draft
+│   │   ├── i18n.py             # Backend localization for 14 Indian language modes
+│   │   └── logging_config.py   # Structured JSON logging with automatic PII redaction
 │   └── tests/
-│       ├── test_api.py         # Endpoint, SSE, audio upload, grounding & i18n tests
-│       └── test_rules_engine.py # Rules, GSTIN checksum, vishing & Devanagari tests
+│       ├── test_api.py         # Endpoint, SSE, Opus/AMR, TTS, CSP/HSTS, XFF rate-limit, PDF tests
+│       └── test_rules_engine.py # Rules, .bank.in, typosquats, BEC, DLT, IFSC, 14-lang & media tests
 └── frontend/
-    ├── package.json
+    ├── package.json            # React 18, Vite, Tailwind, lucide-react, jsqr
     ├── vite.config.ts          # Dev proxy targeting http://127.0.0.1:8080
     ├── tailwind.config.js
+    ├── public/
+    │   ├── manifest.json       # PWA manifest + Android share_target
+    │   ├── sw.js               # App-shell offline service worker (never caches /api/*)
+    │   └── icon.svg            # App icon
     └── src/
-        ├── App.tsx             # State, SSE flow, session scan history, stepper, language
-        ├── api.ts              # Fetch & SSE stream client with fallback
-        ├── i18n.ts             # Frontend translations & BCP-47 locale map (6 languages)
+        ├── main.tsx            # ErrorBoundary wrapper + service worker registration
+        ├── App.tsx             # State, Elder Mode, Privacy Mode, global drag-drop, share_target, RTL dir
+        ├── api.ts              # Fetch, SSE stream client (no mid-stream double-bill), /api/v1/tts
+        ├── i18n.ts             # 14 language modes & fallback proxy lookup
         ├── types.ts
+        ├── utils/
+        │   ├── urlSafety.ts        # Safe URL parser, .bank.in check, defang helpers, history redaction
+        │   ├── qrDecoder.ts        # BarcodeDetector + jsQR universal offline QR decoder
+        │   ├── upiParser.ts        # upi://pay, collect & mandate parser
+        │   ├── languageDetect.ts   # Unicode-block Indian script detector
+        │   └── alertPoster.ts      # Canvas PNG Family Scam-Alert poster generator
         ├── data/
-        │   ├── samples.ts          # 5 curated Indian scam, vishing & safe control scenarios
-        │   └── recoveryGuide.ts    # Multilingual Victim Recovery Guide & portal data
+        │   ├── samples.ts          # 5 scenarios with localized previews (hinglish, hi, mr, ta, te, bn)
+        │   ├── recoveryGuide.ts    # Multilingual Victim Recovery Guide & portal copy
+        │   ├── bankHelplines.ts    # 14 verified bank fraud helplines + DigiSaathi/UPI app disputes
+        │   └── scamFlashcards.ts   # 5 bite-sized Indian scam awareness flashcards
         └── components/
-            ├── HeaderBanner.tsx        # Live /health status, language dropdown, Already Scammed? & 1930 buttons
-            ├── SampleBar.tsx           # 5 scenario loader cards (manual analyze trigger)
-            ├── InputPanel.tsx          # Text, Screenshot/PDF & Voice/Call Shield tabs
-            ├── ResultDashboard.tsx     # Verdict hero, TTS, highlights, KPI tiles, filters, checklist
-            ├── ReportDraftCard.tsx     # 1930 draft + local UTR/amount/date/bank builder & portal links
-            ├── RecoveryGuideModal.tsx  # Multilingual Golden Hour, RBI rules & evidence checklist modal
-            └── ThinkingPanel.tsx       # Live Gemini reasoning viewer
+            ├── HeaderBanner.tsx        # /health status, 14-lang selector, Simple Mode, Quick Check, 1930
+            ├── SampleBar.tsx           # 5 localized scenario loader cards (manual analyze trigger)
+            ├── InputPanel.tsx          # Text/File/Voice tabs, QR preview, mic meter, Opus/AMR, lang detect
+            ├── ResultDashboard.tsx     # Verdict, TTS + AI Voice, Poster PNG, Print/PDF, chips, editable transcript
+            ├── ReportDraftCard.tsx     # Multi-UTR 1930 builder, defang toggle, GSTIN verify & portal links
+            ├── RecoveryGuideModal.tsx  # Focus-trapped guide, searchable 14 banks, persisted 7-item checklist
+            ├── QuickWizardModal.tsx    # Offline 4-question check + 60s scam flashcards
+            ├── CameraQrModal.tsx       # Safe live camera QR inspector (jsQR)
+            ├── ThinkingPanel.tsx       # Live Gemini reasoning viewer
+            └── ErrorBoundary.tsx       # Crash fallback preserving 1930 & cybercrime.gov.in access
 ```
 
 ---
@@ -234,5 +264,5 @@ gcloud run deploy geminisprint \
 Verify deployment:
 ```bash
 curl https://<your-cloud-run-url>/health
-# {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true}
+# {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true,"tts_available":true,"max_text_chars":12000,"max_upload_bytes":5242880,"max_audio_duration_seconds":300}
 ```
