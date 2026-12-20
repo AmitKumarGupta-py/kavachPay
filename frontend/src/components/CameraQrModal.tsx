@@ -92,7 +92,7 @@ export function CameraQrModal({ open, onClose, onDetected }: CameraQrModalProps)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061826]/75 p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Offline Camera QR Inspector"
@@ -102,9 +102,9 @@ export function CameraQrModal({ open, onClose, onDetected }: CameraQrModalProps)
         className="w-full max-w-md rounded-2xl bg-white overflow-hidden shadow-2xl border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between bg-slate-900 text-white px-4 py-3">
+        <div className="flex items-center justify-between kavach-modal-header text-white px-4 py-3">
           <div className="flex items-center gap-2 text-sm font-bold">
-            <Camera className="h-4 w-4 text-emerald-400" />
+            <Camera className="h-4 w-4 text-teal-300" />
             <span>Safe QR Inspector (Never Opens Link)</span>
           </div>
           <button

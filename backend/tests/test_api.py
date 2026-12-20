@@ -94,7 +94,7 @@ def client() -> Generator[TestClient, None, None]:
     clear_grounding_cache()
     app.dependency_overrides[get_settings] = lambda: Settings(
         GEMINI_API_KEY="unit-test-key",
-        GEMINI_MODEL="gemini-4-hydrogen",
+        GEMINI_MODEL="gemini-helium",
         RATE_LIMIT_PER_MINUTE=0,
     )
     with TestClient(app) as test_client:
@@ -107,7 +107,8 @@ def test_health_endpoint_and_security_headers(client: TestClient) -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "ok"
-    assert body["model"] == "gemini-4-hydrogen"
+    assert body["model"] == "gemini-helium"
+    assert body["transcribe_model"] == "gemini-transcribe-1"
     assert body["api_key_configured"] is True
     assert resp.headers["x-content-type-options"] == "nosniff"
     assert resp.headers["x-frame-options"] == "DENY"
@@ -584,7 +585,7 @@ def test_tts_endpoint_redacts_pii_and_returns_wav(client: TestClient) -> None:
     assert captured["iso_lang"] == "hi"
 
 
-def test_opus_and_amr_audio_upload_accepted(client: TestClient) -> None:
+def test_opus_accepted_and_amr_rejected_clearly(client: TestClient) -> None:
     fake_ev = ExtractedEvidence(
         input_summary="WhatsApp voice note threatening arrest.",
         vishing_coercion_detected=True,
@@ -603,9 +604,173 @@ def test_opus_and_amr_audio_upload_accepted(client: TestClient) -> None:
             "/api/v1/analyze/file",
             files={"file": ("call.amr", b"#!AMR\n\x00\x01\x02", "audio/amr")},
         )
+        amr_spoof_resp = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("call.amr", b"#!AMR\n\x00\x01\x02", "application/octet-stream")},
+        )
     assert opus_resp.status_code == 200
-    assert amr_resp.status_code == 200
     assert opus_resp.json()["risk_category"] == "HIGH_RISK"
+    assert amr_resp.status_code == 415
+    assert "AMR" in amr_resp.json()["detail"]
+    assert amr_spoof_resp.status_code == 415
+    assert "AMR" in amr_spoof_resp.json()["detail"]
+
+
+def test_audio_transcription_formatter_and_mime_normalization() -> None:
+    from types import SimpleNamespace
+    from app.gemini_client import format_transcription_response
+    from app.validators import to_gemini_audio_mime
+
+    assert to_gemini_audio_mime("audio/mp4") == "audio/m4a"
+    assert to_gemini_audio_mime("audio/x-m4a") == "audio/m4a"
+    assert to_gemini_audio_mime("video/webm") == "audio/webm"
+    assert to_gemini_audio_mime("audio/x-opus+ogg") == "audio/ogg"
+    assert to_gemini_audio_mime("audio/wav") == "audio/wav"
+
+    fake_resp = SimpleNamespace(
+        candidates=[
+            SimpleNamespace(
+                content=SimpleNamespace(
+                    parts=[
+                        SimpleNamespace(
+                            thought=False,
+                            text="Hello",
+                            audio_transcription=SimpleNamespace(
+                                text="Hello this is Mumbai Police.",
+                                speaker_label="spk:0",
+                                language_code="en-IN",
+                            ),
+                        ),
+                        SimpleNamespace(
+                            thought=False,
+                            text="Stay on line",
+                            audio_transcription=SimpleNamespace(
+                                text="You are under digital arrest.",
+                                speaker_label="spk:0",
+                                language_code="en-IN",
+                            ),
+                        ),
+                        SimpleNamespace(
+                            thought=False,
+                            text="Please help",
+                            audio_transcription=SimpleNamespace(
+                                text="Why?",
+                                speaker_label="spk:1",
+                                language_code="en-IN",
+                            ),
+                        ),
+                    ]
+                )
+            )
+        ]
+    )
+    transcript, lang = format_transcription_response(fake_resp)
+    assert lang == "en-IN"
+    assert transcript == (
+        "Speaker 1: Hello this is Mumbai Police. You are under digital arrest.\n"
+        "Speaker 2: Why?"
+    )
+
+
+def test_audio_stage2_failure_returns_partial_fallback_with_transcript(client: TestClient) -> None:
+    from app.gemini_client import AudioStage2Error
+
+    class Stage2FailingAudioService:
+        async def extract_from_file_with_thinking(self, **kwargs):
+            raise AudioStage2Error(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Gemini API rate limit (HTTP 429).",
+                transcript="Speaker 1: This is Mumbai Police. You are under digital arrest. Enter UPI PIN to receive refund.",
+            )
+
+        async def stream_from_file(self, **kwargs):
+            yield (
+                "transcript",
+                "Speaker 1: This is Mumbai Police. You are under digital arrest. Enter UPI PIN to receive refund.",
+            )
+            raise AudioStage2Error(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Gemini API rate limit (HTTP 429).",
+                transcript="Speaker 1: This is Mumbai Police. You are under digital arrest. Enter UPI PIN to receive refund.",
+            )
+
+    app.dependency_overrides[get_gemini_service] = lambda: Stage2FailingAudioService()
+    valid_wav = b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00"
+
+    sync_resp = client.post(
+        "/api/v1/analyze/file",
+        files={"file": ("call.wav", valid_wav, "audio/wav")},
+    )
+    assert sync_resp.status_code == 200
+    sync_data = sync_resp.json()
+    assert sync_data["status"] == "partial_fallback"
+    assert sync_data["risk_category"] == "HIGH_RISK"
+    assert "digital arrest" in (sync_data["transcript_excerpt"] or "").lower()
+    assert any(i["code"] == "pin_to_receive_money" for i in sync_data["indicators"])
+
+    stream_resp = client.post(
+        "/api/v1/analyze/file/stream",
+        files={"file": ("call.wav", valid_wav, "audio/wav")},
+    )
+    assert stream_resp.status_code == 200
+    assert "Call transcript captured" in stream_resp.text
+    assert '"status": "partial_fallback"' in stream_resp.text
+    assert '"risk_category": "HIGH_RISK"' in stream_resp.text
+
+
+@pytest.mark.anyio
+async def test_gemini_service_two_stage_audio_and_fallback() -> None:
+    from app.gemini_client import AudioStage2Error, GeminiExtractionService
+
+    svc = GeminiExtractionService(Settings(GEMINI_API_KEY="unit-test-key"))
+    valid_m4a = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00"
+    captured_mimes: list[str] = []
+
+    async def fake_run_with_retry(contents):
+        captured_mimes.append(contents[0].inline_data.mime_type)
+        return ExtractedEvidence(input_summary="ok", transcript_excerpt=None), "thought"
+
+    with patch.object(
+        svc,
+        "transcribe_audio_with_diarization",
+        new=AsyncMock(return_value=("Speaker 1: Hello", "en-IN")),
+    ), patch.object(svc, "_run_with_retry", side_effect=fake_run_with_retry):
+        ev, thought = await svc.extract_from_file_with_thinking(
+            file_bytes=valid_m4a, mime_type="audio/mp4"
+        )
+    assert captured_mimes == ["audio/m4a"]
+    assert ev.transcript_excerpt == "Speaker 1: Hello"
+    assert thought == "thought"
+
+    # Stage 2 502 after Stage 1 succeeded -> raises AudioStage2Error with transcript
+    with patch.object(
+        svc,
+        "transcribe_audio_with_diarization",
+        new=AsyncMock(return_value=("Speaker 1: Digital arrest", "en-IN")),
+    ), patch.object(
+        svc,
+        "_run_with_retry",
+        new=AsyncMock(
+            side_effect=HTTPException(status_code=502, detail="Upstream 502")
+        ),
+    ):
+        with pytest.raises(AudioStage2Error) as exc_info:
+            await svc.extract_from_file_with_thinking(
+                file_bytes=valid_m4a, mime_type="audio/mp4"
+            )
+    assert exc_info.value.transcript == "Speaker 1: Digital arrest"
+
+    # Stage 1 unavailable -> clean fallback directly to Stage 2 multimodal extraction
+    with patch.object(
+        svc,
+        "transcribe_audio_with_diarization",
+        new=AsyncMock(return_value=(None, None)),
+    ), patch.object(svc, "_run_with_retry", side_effect=fake_run_with_retry):
+        ev2, _ = await svc.extract_from_file_with_thinking(
+            file_bytes=valid_m4a, mime_type="audio/mp4"
+        )
+    assert ev2.input_summary == "ok"
+    assert captured_mimes[-1] == "audio/m4a"
 
 
 def test_hinglish_and_detected_language_in_response(client: TestClient) -> None:

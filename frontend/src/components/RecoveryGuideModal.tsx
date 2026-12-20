@@ -125,7 +125,7 @@ export function RecoveryGuideModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061826]/65 backdrop-blur-xs p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="recovery-guide-title"
@@ -137,7 +137,7 @@ export function RecoveryGuideModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-gradient-to-r from-rose-700 via-rose-600 to-slate-900 px-5 py-4 text-white">
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-gradient-to-r from-[#881337] via-rose-700 to-[#0a2e42] px-5 py-4 text-white">
           <div className="flex items-start gap-3">
             <div className="h-10 w-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5">
               <ShieldAlert className="h-5 w-5 text-white" />
@@ -214,7 +214,7 @@ export function RecoveryGuideModal({
                   className="group rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-white hover:border-slate-300 hover:shadow-xs p-3.5 transition flex flex-col justify-between gap-1.5"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900 group-hover:text-indigo-700 transition">
+                    <span className="text-sm font-bold text-[#082032] group-hover:text-cyan-800 transition">
                       {portal.name}
                     </span>
                     <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-bold text-slate-700 shrink-0">
@@ -234,7 +234,7 @@ export function RecoveryGuideModal({
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-slate-900">
-                <Building2 className="h-4 w-4 text-indigo-700 shrink-0" />
+                <Building2 className="h-4 w-4 text-cyan-800 shrink-0" />
                 <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
                   {copy.bankHelplinesTitle} ({OFFICIAL_BANK_HELPLINES.length})
                 </h3>
@@ -246,7 +246,7 @@ export function RecoveryGuideModal({
                   value={bankQuery}
                   onChange={(e) => setBankQuery(e.target.value)}
                   placeholder="Search bank..."
-                  className="rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1 text-xs text-slate-900 focus:border-indigo-600 focus:outline-none w-44 sm:w-52"
+                  className="rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1 text-xs text-slate-900 focus:border-[#0b6477] focus:outline-none w-44 sm:w-52"
                 />
               </div>
             </div>
@@ -267,7 +267,7 @@ export function RecoveryGuideModal({
                       href={entry.officialUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-0.5 text-[10px] font-mono text-indigo-700 hover:underline shrink-0"
+                      className="inline-flex items-center gap-0.5 text-[10px] font-mono text-cyan-800 hover:underline shrink-0"
                     >
                       <span>{entry.officialHost}</span>
                       <ExternalLink className="h-2.5 w-2.5" />
@@ -301,7 +301,7 @@ export function RecoveryGuideModal({
 
             <div className="pt-2 space-y-2">
               <div className="flex items-center gap-2 text-slate-900">
-                <Smartphone className="h-4 w-4 text-purple-700 shrink-0" />
+                <Smartphone className="h-4 w-4 text-blue-700 shrink-0" />
                 <h4 className="text-xs font-bold uppercase tracking-wider">
                   UPI App Dispute &amp; NPCI DigiSaathi
                 </h4>
@@ -313,11 +313,11 @@ export function RecoveryGuideModal({
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-lg border border-purple-200/80 bg-purple-50/40 hover:bg-purple-50 p-2.5 text-xs transition flex flex-col gap-0.5"
+                    className="rounded-lg border border-blue-200/80 bg-blue-50/45 hover:bg-blue-50 p-2.5 text-xs transition flex flex-col gap-0.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-purple-950">{item.app}</span>
-                      <ExternalLink className="h-3 w-3 text-purple-700 shrink-0" />
+                      <span className="font-bold text-blue-950">{item.app}</span>
+                      <ExternalLink className="h-3 w-3 text-blue-700 shrink-0" />
                     </div>
                     {item.helpline && (
                       <span className="font-mono text-[11px] font-semibold text-rose-700">
@@ -376,14 +376,14 @@ export function RecoveryGuideModal({
           </section>
 
           {/* RBI Zero Liability */}
-          <section className="rounded-xl border border-indigo-200 bg-indigo-50/55 p-4 space-y-2">
-            <div className="flex items-center gap-2 text-indigo-950">
-              <Landmark className="h-4 w-4 text-indigo-700 shrink-0" />
+          <section className="rounded-xl border border-cyan-200 bg-cyan-50/55 p-4 space-y-2">
+            <div className="flex items-center gap-2 text-[#084d62]">
+              <Landmark className="h-4 w-4 text-cyan-800 shrink-0" />
               <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider">
                 {copy.rbiTitle}
               </h3>
             </div>
-            <ul className="space-y-1.5 list-disc list-inside text-xs sm:text-sm text-indigo-950/90 leading-relaxed">
+            <ul className="space-y-1.5 list-disc list-inside text-xs sm:text-sm text-[#082032]/90 leading-relaxed">
               {copy.rbiPoints.map((pt, idx) => (
                 <li key={idx}>{pt}</li>
               ))}

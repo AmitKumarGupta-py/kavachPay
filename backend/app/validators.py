@@ -20,7 +20,6 @@ ALLOWED_MIME_TYPES: frozenset[str] = frozenset(
         "audio/webm",
         "audio/ogg",
         "audio/opus",
-        "audio/amr",
         "audio/mp4",
     }
 )
@@ -32,11 +31,14 @@ MIME_ALIASES: dict[str, str] = {
     "audio/m4a": "audio/mp4",
     "audio/x-opus+ogg": "audio/ogg",
     "audio/opus": "audio/ogg",
-    "audio/amr-wb": "audio/amr",
-    "audio/3gpp": "audio/amr",
     "video/mp4": "audio/mp4",
     "video/webm": "audio/webm",
 }
+_UNSUPPORTED_AMR_MIMES: frozenset[str] = frozenset({"audio/amr", "audio/amr-wb", "audio/3gpp"})
+_AMR_UNSUPPORTED_MSG = (
+    "AMR (.amr) audio is not directly supported by the voice AI engine yet. "
+    "Please convert the clip to MP3, WAV, M4A, WEBM, OGG, or OPUS, or use 'Record Call Audio' on speakerphone."
+)
 GENERIC_FALLBACK_MIMES: frozenset[str] = frozenset(
     {
         "",
@@ -53,8 +55,22 @@ _REJECTED_FTYP_BRANDS: frozenset[bytes] = frozenset(
 )
 
 _SUPPORTED_TYPES_MSG = (
-    "Unsupported file type. Allowed types: PNG, JPEG, WEBP, PDF, or audio recordings (MP3, WAV, WEBM, OGG, OPUS, M4A, AMR)."
+    "Unsupported file type. Allowed types: PNG, JPEG, WEBP, PDF, or audio recordings (MP3, WAV, WEBM, OGG, OPUS, M4A)."
 )
+
+
+def to_gemini_audio_mime(mime_type: str) -> str:
+    """Normalize internal MIME type to a MIME type accepted by Gemini audio models."""
+    lower = (mime_type or "").split(";")[0].strip().lower()
+    if lower in ("audio/mp4", "audio/x-m4a", "video/mp4"):
+        return "audio/m4a"
+    if lower == "audio/mp3":
+        return "audio/mpeg"
+    if lower in ("video/webm",):
+        return "audio/webm"
+    if lower == "audio/x-opus+ogg":
+        return "audio/ogg"
+    return lower
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 # Pure-Python PDF inspection patterns (best-effort; compressed/encrypted streams are skipped safely)
@@ -445,6 +461,11 @@ async def validate_uploaded_file(
 ) -> tuple[bytes, str, str]:
     """Validate uploaded file size, declared MIME, magic bytes, media bounds, and strip metadata."""
     raw_declared = (upload.content_type or "").split(";")[0].strip().lower()
+    if raw_declared in _UNSUPPORTED_AMR_MIMES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=_AMR_UNSUPPORTED_MSG,
+        )
     declared_mime = MIME_ALIASES.get(raw_declared, raw_declared)
     if (
         declared_mime not in ALLOWED_MIME_TYPES
@@ -480,6 +501,11 @@ async def validate_uploaded_file(
         )
 
     detected_mime = detect_magic_mime(data)
+    if detected_mime == "audio/amr":
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=_AMR_UNSUPPORTED_MSG,
+        )
     if detected_mime is None:
         if declared_mime in GENERIC_FALLBACK_MIMES:
             raise HTTPException(

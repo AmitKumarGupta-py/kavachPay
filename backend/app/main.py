@@ -14,7 +14,11 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.decision_builder import build_analysis_response
-from app.gemini_client import GeminiExtractionService, synthesize_speech_wav
+from app.gemini_client import (
+    AudioStage2Error,
+    GeminiExtractionService,
+    synthesize_speech_wav,
+)
 from app.grounding import verify_with_grounding
 from app.i18n import (
     SUPPORTED_LANGUAGES,
@@ -173,6 +177,7 @@ async def health_check(settings: Settings = Depends(get_settings)) -> dict[str, 
     return {
         "status": "ok",
         "model": settings.GEMINI_MODEL,
+        "transcribe_model": settings.GEMINI_TRANSCRIBE_MODEL,
         "api_key_configured": bool(settings.GEMINI_API_KEY.strip()),
         "tts_available": bool(
             settings.GEMINI_API_KEY.strip() and settings.GEMINI_TTS_MODEL.strip()
@@ -237,6 +242,49 @@ def _build_text_fallback_response(
         input_description=f"Text input ({len(normalized_text)} chars, deterministic fallback)",
         evidence=evidence,
         raw_text=normalized_text,
+        verification=verification,
+        settings=settings,
+        status="partial_fallback",
+        language=lang,
+    )
+
+
+def _build_audio_fallback_response(
+    *,
+    filename: str,
+    detected_mime: str,
+    file_bytes_len: int,
+    transcript: str,
+    optional_context: str,
+    settings: Settings,
+    reason: str,
+    language: str = "en",
+) -> AnalysisResponse:
+    lang = normalize_language(language)
+    combined_text = "\n".join(p for p in [optional_context, transcript] if p)
+    evidence = build_fallback_evidence(combined_text)
+    evidence.transcript_excerpt = transcript
+    if lang != "en":
+        evidence.input_summary = get_fallback_summary(lang, evidence.input_summary)
+        evidence.uncertainties = [
+            get_fallback_uncertainty(lang, evidence.uncertainties[0])
+            if evidence.uncertainties
+            else get_fallback_uncertainty(lang, reason)
+        ]
+    evidence.uncertainties.append(reason)
+    verification = VerificationResult(
+        performed=False,
+        status="unavailable",
+        summary=get_fallback_verification_summary(
+            lang,
+            "Live web verification skipped while AI extraction is temporarily unavailable.",
+        ),
+        sources=[],
+    )
+    return build_analysis_response(
+        input_description=f"Uploaded audio '{filename}' ({detected_mime}, {file_bytes_len} bytes, transcript + deterministic fallback)",
+        evidence=evidence,
+        raw_text=combined_text,
         verification=verification,
         settings=settings,
         status="partial_fallback",
@@ -331,12 +379,27 @@ async def analyze_file(
         f"Analyzing uploaded file (mime={detected_mime}, bytes={len(file_bytes)}, lang={lang}, verification={verification_requested})"
     )
 
-    evidence, agent_thinking = await gemini_service.extract_from_file_with_thinking(
-        file_bytes=file_bytes,
-        mime_type=detected_mime,
-        optional_context=normalized_context,
-        language=lang,
-    )
+    try:
+        evidence, agent_thinking = await gemini_service.extract_from_file_with_thinking(
+            file_bytes=file_bytes,
+            mime_type=detected_mime,
+            optional_context=normalized_context,
+            language=lang,
+        )
+    except AudioStage2Error as exc:
+        logger.warning(
+            f"Returning audio partial_fallback after Stage 2 HTTP {exc.status_code}"
+        )
+        return _build_audio_fallback_response(
+            filename=filename,
+            detected_mime=detected_mime,
+            file_bytes_len=len(file_bytes),
+            transcript=exc.transcript,
+            optional_context=normalized_context,
+            settings=settings,
+            reason=str(exc.detail),
+            language=lang,
+        )
     verification = await verify_with_grounding(
         verification_requested=verification_requested,
         evidence=evidence,
@@ -380,6 +443,7 @@ async def _stream_triage_events(
     verification_requested: bool,
     settings: Settings,
     fallback_text: str | None = None,
+    audio_fallback_meta: tuple[str, str, int, str] | None = None,
     language: str = "en",
     extra_urls: list[str] | None = None,
     pdf_suspicious_actions: list[str] | None = None,
@@ -388,6 +452,7 @@ async def _stream_triage_events(
         "status",
         {"stage": "extracting", "message": "Analyzing evidence & thinking..."},
     )
+    captured_transcript: str | None = None
     try:
         evidence: ExtractedEvidence | None = None
         agent_thinking: str | None = None
@@ -397,7 +462,17 @@ async def _stream_triage_events(
             if await request.is_disconnected():
                 logger.info("Client disconnected during SSE triage stream")
                 return
-            if kind == "thinking":
+            if kind == "transcript":
+                captured_transcript = str(payload or "").strip() or None
+                if captured_transcript:
+                    yield _format_sse(
+                        "status",
+                        {
+                            "stage": "extracting",
+                            "message": "Call transcript captured — checking scam patterns...",
+                        },
+                    )
+            elif kind == "thinking":
                 yield _format_sse("thinking", {"delta": payload})
             elif kind == "done":
                 evidence, agent_thinking = payload  # type: ignore[misc]
@@ -440,6 +515,30 @@ async def _stream_triage_events(
         )
         yield _format_sse("result", response.model_dump())
     except HTTPException as exc:
+        transcript_for_fallback = (
+            exc.transcript if isinstance(exc, AudioStage2Error) else captured_transcript
+        )
+        if (
+            audio_fallback_meta is not None
+            and transcript_for_fallback
+            and exc.status_code in (status.HTTP_502_BAD_GATEWAY, status.HTTP_504_GATEWAY_TIMEOUT)
+        ):
+            fname, dmime, fsize, opt_ctx = audio_fallback_meta
+            logger.warning(
+                f"Streaming audio partial_fallback after Stage 2 HTTP {exc.status_code}"
+            )
+            fallback_response = _build_audio_fallback_response(
+                filename=fname,
+                detected_mime=dmime,
+                file_bytes_len=fsize,
+                transcript=transcript_for_fallback,
+                optional_context=opt_ctx,
+                settings=settings,
+                reason=str(exc.detail),
+                language=language,
+            )
+            yield _format_sse("result", fallback_response.model_dump())
+            return
         if (
             fallback_text is not None
             and exc.status_code in (status.HTTP_502_BAD_GATEWAY, status.HTTP_504_GATEWAY_TIMEOUT)
@@ -570,6 +669,11 @@ async def analyze_file_stream(
             ),
             verification_requested=verification_requested,
             settings=settings,
+            audio_fallback_meta=(
+                (filename, detected_mime, len(file_bytes), normalized_context)
+                if detected_mime.startswith("audio/")
+                else None
+            ),
             language=lang,
             extra_urls=pdf_uris,
             pdf_suspicious_actions=pdf_actions,

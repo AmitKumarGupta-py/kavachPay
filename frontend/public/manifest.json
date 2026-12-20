@@ -4,8 +4,8 @@
   "description": "Multilingual Indian UPI, phishing, vishing & invoice scam triage shield with offline 1930 Recovery Guide and Bank Helplines.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
+  "background_color": "#f1f6f9",
+  "theme_color": "#061826",
   "icons": [
     {
       "src": "/icon.svg",

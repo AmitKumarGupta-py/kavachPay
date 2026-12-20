@@ -57,34 +57,34 @@ export function ThinkingPanel({
   return (
     <section
       ref={panelRef}
-      className="bg-white rounded-xl border border-indigo-200 shadow-sm overflow-hidden"
+      className="kavach-card rounded-2xl overflow-hidden"
     >
       <button
         type="button"
         onClick={handleToggle}
         aria-expanded={isOpen}
-        className="w-full flex items-center justify-between px-4 sm:px-5 py-3.5 text-left bg-indigo-50/60 hover:bg-indigo-50 transition"
+        className="w-full flex items-center justify-between px-4 sm:px-5 py-3.5 text-left bg-[#eff6fa] hover:bg-[#e5f1f6] transition"
       >
         <div className="flex items-center gap-2.5">
-          <div className="h-7 w-7 rounded-lg bg-indigo-100 border border-indigo-200 flex items-center justify-center shrink-0">
+          <div className="h-7 w-7 rounded-lg bg-cyan-100 border border-cyan-200 flex items-center justify-center shrink-0">
             <Brain
-              className={`h-4 w-4 text-indigo-700 ${
+              className={`h-4 w-4 text-cyan-800 ${
                 isStreaming ? "animate-pulse" : ""
               }`}
             />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-slate-900">
+              <span className="text-sm font-bold text-[#082032]">
                 {copy.thinkHeading}
               </span>
               {isStreaming ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-semibold text-white">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-ping" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-700 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                  <span className="h-1.5 w-1.5 rounded-full bg-teal-300 animate-ping" />
                   {copy.thinkLiveBadge}
                 </span>
               ) : (
-                <span className="rounded-full bg-indigo-100 border border-indigo-200 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">
+                <span className="rounded-full bg-cyan-100 border border-cyan-200 px-2 py-0.5 text-[11px] font-semibold text-cyan-900">
                   {isOpen ? copy.thinkShow : copy.thinkExpand}
                 </span>
               )}
@@ -101,7 +101,7 @@ export function ThinkingPanel({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-700 shrink-0">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-800 shrink-0">
           <span>{isOpen ? copy.thinkHide : copy.thinkHeading}</span>
           {isOpen ? (
             <ChevronUp className="h-4 w-4" />
@@ -112,13 +112,13 @@ export function ThinkingPanel({
       </button>
 
       {isOpen && (
-        <div className="border-t border-indigo-100 bg-slate-950 text-slate-100 px-4 sm:px-5 py-3.5 space-y-2.5">
+        <div className="border-t border-cyan-950/20 bg-[#061826] text-sky-50 px-4 sm:px-5 py-3.5 space-y-2.5">
           {thinking && thinking.trim() && (
             <div className="flex justify-end">
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2.5 py-1 text-[11px] font-semibold text-slate-200 transition"
+                className="inline-flex items-center gap-1.5 rounded-md bg-white/10 hover:bg-white/15 border border-white/15 px-2.5 py-1 text-[11px] font-semibold text-sky-50 transition"
               >
                 {copied ? (
                   <>
@@ -143,7 +143,7 @@ export function ThinkingPanel({
               <>
                 {thinking}
                 {isStreaming && (
-                  <span className="inline-block w-2 h-4 ml-1 align-middle bg-indigo-400 animate-pulse" />
+                  <span className="inline-block w-2 h-4 ml-1 align-middle bg-teal-400 animate-pulse" />
                 )}
               </>
             ) : isStreaming ? (

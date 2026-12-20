@@ -63,14 +63,17 @@ const ALLOWED_AUDIO_TYPES = new Set([
   "audio/ogg",
   "audio/opus",
   "audio/x-opus+ogg",
-  "audio/amr",
-  "audio/amr-wb",
-  "audio/3gpp",
   "audio/mp4",
   "audio/m4a",
   "audio/x-m4a",
 ]);
-const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|webm|ogg|opus|amr|m4a|mp4)$/i;
+const UNSUPPORTED_AMR_TYPES = new Set([
+  "audio/amr",
+  "audio/amr-wb",
+  "audio/3gpp",
+]);
+const ALLOWED_AUDIO_EXTENSIONS = /\.(mp3|wav|webm|ogg|opus|m4a|mp4)$/i;
+const AMR_EXTENSION = /\.amr$/i;
 
 export type InputTab = "text" | "file" | "voice";
 export type VoiceSubMode = "dictate" | "audio";
@@ -93,6 +96,7 @@ interface SpeechRecognitionErrorEventLike {
 interface SpeechRecognitionLike {
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives?: number;
   lang: string;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
@@ -139,9 +143,9 @@ interface InputPanelProps {
   maxUploadBytes?: number;
   onLanguageChange?: (lang: AppLanguage) => void;
   onOpenCameraQr?: () => void;
-  onSubmitText: () => void;
+  onSubmitText: (overrideText?: string) => void;
   onSubmitFile: (qrPayloads?: string[]) => void;
-  onSubmitAudio: () => void;
+  onSubmitAudio: (overrideFile?: File) => void;
   onCancel?: () => void;
   onRetry: () => void;
 }
@@ -260,21 +264,42 @@ export function InputPanel({
   }, [activeLangMeta.bcp47]);
   const [interimTranscript, setInterimTranscript] = useState("");
   const [speechError, setSpeechError] = useState<string | null>(null);
+  const [speechHint, setSpeechHint] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const wantDictatingRef = useRef(false);
+  const dictationFatalErrorRef = useRef(false);
+  const dictationErrorCountRef = useRef(0);
+  const dictationRestartTimerRef = useRef<number | null>(null);
+  const lastFinalChunkRef = useRef("");
+  const interimRef = useRef("");
+  const speechLangRef = useRef(speechLang);
+  speechLangRef.current = speechLang;
   const textContentRef = useRef(textContent);
   textContentRef.current = textContent;
+  const onTextChangeRef = useRef(onTextChange);
+  onTextChangeRef.current = onTextChange;
+  const onAudioFileChangeRef = useRef(onAudioFileChange);
+  onAudioFileChangeRef.current = onAudioFileChange;
+  const onSubmitAudioRef = useRef(onSubmitAudio);
+  onSubmitAudioRef.current = onSubmitAudio;
+  const maxTextCharsRef = useRef(maxTextChars);
+  maxTextCharsRef.current = maxTextChars;
 
   // Live Audio Recording (MediaRecorder) + live mic volume meter state
   const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+  const [isFinalizingAudio, setIsFinalizingAudio] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [speakerphonePreset, setSpeakerphonePreset] = useState(true);
   const [micLevel, setMicLevel] = useState(0);
+  const [audioInfoNote, setAudioInfoNote] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterRafRef = useRef<number | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
+  const pendingAutoSubmitRef = useRef(false);
+  const recordingLimitHitRef = useRef(false);
 
   const detectedTextLang = useMemo(() => detectInputLanguage(textContent), [textContent]);
   const showLangSuggestion = Boolean(
@@ -330,6 +355,12 @@ export function InputPanel({
   // Clean up mic / speech recognition on unmount
   useEffect(() => {
     return () => {
+      wantDictatingRef.current = false;
+      pendingAutoSubmitRef.current = false;
+      if (dictationRestartTimerRef.current !== null) {
+        window.clearTimeout(dictationRestartTimerRef.current);
+        dictationRestartTimerRef.current = null;
+      }
       try {
         recognitionRef.current?.stop();
       } catch {
@@ -349,29 +380,57 @@ export function InputPanel({
     };
   }, []);
 
-  const stopDictation = () => {
+  // Stop active dictation or audio capture cleanly if user switches tab/submode
+  useEffect(() => {
+    if (activeTab !== "voice" || voiceSubMode !== "dictate") {
+      if (wantDictatingRef.current || recognitionRef.current) {
+        stopDictation(true);
+      }
+    }
+    if (activeTab !== "voice" || voiceSubMode !== "audio") {
+      if (isRecordingAudio) {
+        pendingAutoSubmitRef.current = false;
+        stopAudioRecording();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, voiceSubMode]);
+
+  const stopDictation = (flushInterim = true): string => {
+    wantDictatingRef.current = false;
+    dictationFatalErrorRef.current = false;
+    if (dictationRestartTimerRef.current !== null) {
+      window.clearTimeout(dictationRestartTimerRef.current);
+      dictationRestartTimerRef.current = null;
+    }
+    let merged = textContentRef.current;
+    if (flushInterim && interimRef.current.trim()) {
+      const existing = textContentRef.current.trim();
+      const extra = interimRef.current.trim();
+      merged = (existing ? `${existing} ${extra}` : extra).slice(0, maxTextCharsRef.current);
+      onTextChangeRef.current(merged);
+    }
     try {
       recognitionRef.current?.stop();
     } catch {
       // Ignore
     }
     recognitionRef.current = null;
+    interimRef.current = "";
     setIsDictating(false);
     setInterimTranscript("");
+    setSpeechHint(null);
+    return merged;
   };
 
-  const toggleDictation = () => {
-    setSpeechError(null);
-    if (isDictating) {
-      stopDictation();
-      return;
-    }
-
+  const startRecognitionSession = () => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
+      wantDictatingRef.current = false;
       setSpeechError(
-        "Live browser dictation is not supported here. Use 'Record / Upload Call Audio' or Chrome/Edge."
+        "Live browser dictation is not supported here. Click 'Record Call Audio' below for better accuracy in all browsers."
       );
+      setIsDictating(false);
       return;
     }
 
@@ -379,56 +438,134 @@ export function InputPanel({
       const rec = new Ctor();
       rec.continuous = true;
       rec.interimResults = true;
-      rec.lang = speechLang;
+      rec.maxAlternatives = 1;
+      rec.lang = speechLangRef.current;
 
       rec.onresult = (event: SpeechRecognitionEventLike) => {
         let finalAdded = "";
         let interim = "";
         for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const chunk = event.results[i][0]?.transcript ?? "";
-          if (event.results[i].isFinal) {
-            finalAdded += chunk;
+          const resultItem = event.results[i];
+          const chunk = (resultItem?.[0]?.transcript ?? "").trim();
+          if (!chunk) continue;
+          if (resultItem.isFinal) {
+            // Android Chrome can emit duplicate finalized chunks across restarts
+            if (chunk === lastFinalChunkRef.current) continue;
+            lastFinalChunkRef.current = chunk;
+            finalAdded = finalAdded ? `${finalAdded} ${chunk}` : chunk;
           } else {
-            interim += chunk;
+            interim = interim ? `${interim} ${chunk}` : chunk;
           }
         }
-        setInterimTranscript(interim.trim());
-        if (finalAdded.trim()) {
+        interimRef.current = interim;
+        setInterimTranscript(interim);
+        if (finalAdded) {
+          dictationErrorCountRef.current = 0;
+          setSpeechHint(null);
           const existing = textContentRef.current.trim();
-          const joined = existing
-            ? `${existing} ${finalAdded.trim()}`
-            : finalAdded.trim();
-          onTextChange(joined.slice(0, maxTextChars));
+          const joined = existing ? `${existing} ${finalAdded}` : finalAdded;
+          onTextChangeRef.current(joined.slice(0, maxTextCharsRef.current));
         }
       };
 
       rec.onerror = (event: SpeechRecognitionErrorEventLike) => {
-        if (event.error === "not-allowed") {
-          setSpeechError(
-            "Microphone permission denied. Please allow microphone access in your browser address bar."
-          );
-        } else if (event.error !== "no-speech" && event.error !== "aborted") {
-          setSpeechError(`Voice recognition stopped (${event.error}).`);
+        const errCode = event.error || "unknown";
+        if (errCode === "no-speech" || errCode === "aborted") {
+          // Browsers emit no-speech/aborted on brief pauses; keep session alive via onend auto-restart.
+          if (errCode === "no-speech" && wantDictatingRef.current) {
+            setSpeechHint(
+              "Still listening… speak closer to the mic, or switch to 'Record Call Audio' for speakerphone calls."
+            );
+          }
+          return;
         }
-        setIsDictating(false);
-        setInterimTranscript("");
+        if (
+          errCode === "not-allowed" ||
+          errCode === "service-not-allowed" ||
+          errCode === "audio-capture" ||
+          errCode === "network"
+        ) {
+          dictationFatalErrorRef.current = true;
+          wantDictatingRef.current = false;
+          if (errCode === "not-allowed" || errCode === "service-not-allowed") {
+            setSpeechError(
+              "Microphone or browser speech service permission denied. Allow mic access, or switch to 'Record Call Audio'."
+            );
+          } else if (errCode === "audio-capture") {
+            setSpeechError(
+              "No working microphone detected (or another call app holds it). Check your mic or upload a recording."
+            );
+          } else {
+            setSpeechError(
+              "Browser speech service hit a network error. Switch to 'Record Call Audio' to transcribe via Gemini AI directly."
+            );
+          }
+          setIsDictating(false);
+          setInterimTranscript("");
+          interimRef.current = "";
+          return;
+        }
+        dictationErrorCountRef.current += 1;
+        if (dictationErrorCountRef.current >= 3) {
+          dictationFatalErrorRef.current = true;
+          wantDictatingRef.current = false;
+          setSpeechError(
+            `Voice recognition stopped (${errCode}). Try 'Record Call Audio' for reliable speakerphone transcription.`
+          );
+          setIsDictating(false);
+          setInterimTranscript("");
+          interimRef.current = "";
+        }
       };
 
       rec.onend = () => {
+        recognitionRef.current = null;
+        if (wantDictatingRef.current && !dictationFatalErrorRef.current) {
+          // Auto-restart after browser silence timeouts so dictation never dies mid-call
+          if (dictationRestartTimerRef.current !== null) {
+            window.clearTimeout(dictationRestartTimerRef.current);
+          }
+          dictationRestartTimerRef.current = window.setTimeout(() => {
+            dictationRestartTimerRef.current = null;
+            if (wantDictatingRef.current && !dictationFatalErrorRef.current) {
+              startRecognitionSession();
+            }
+          }, 250);
+          return;
+        }
         setIsDictating(false);
         setInterimTranscript("");
+        interimRef.current = "";
       };
 
       recognitionRef.current = rec;
       rec.start();
       setIsDictating(true);
     } catch {
-      setSpeechError("Could not start microphone dictation.");
+      wantDictatingRef.current = false;
+      setSpeechError(
+        "Could not start live dictation. Try 'Record Call Audio' instead."
+      );
       setIsDictating(false);
     }
   };
 
-  const stopAudioRecording = () => {
+  const toggleDictation = () => {
+    setSpeechError(null);
+    setSpeechHint(null);
+    if (isDictating || wantDictatingRef.current) {
+      stopDictation(true);
+      return;
+    }
+    dictationFatalErrorRef.current = false;
+    dictationErrorCountRef.current = 0;
+    lastFinalChunkRef.current = "";
+    interimRef.current = "";
+    wantDictatingRef.current = true;
+    startRecognitionSession();
+  };
+
+  const teardownAudioCaptureUI = () => {
     if (recordTimerRef.current !== null) {
       window.clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
@@ -440,33 +577,95 @@ export function InputPanel({
     void audioCtxRef.current?.close();
     audioCtxRef.current = null;
     setMicLevel(0);
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-      mediaRecorderRef.current.stop();
+  };
+
+  const stopAudioRecording = (autoAnalyzeAfterStop = false) => {
+    pendingAutoSubmitRef.current = autoAnalyzeAfterStop;
+    teardownAudioCaptureUI();
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      setIsFinalizingAudio(true);
+      try {
+        recorder.requestData();
+      } catch {
+        // Some browsers disallow requestData right before stop
+      }
+      try {
+        recorder.stop();
+      } catch {
+        mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+        mediaStreamRef.current = null;
+        setIsFinalizingAudio(false);
+        pendingAutoSubmitRef.current = false;
+      }
+    } else {
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      pendingAutoSubmitRef.current = false;
     }
     setIsRecordingAudio(false);
   };
 
   const startAudioRecording = async () => {
     setClientAudioError(null);
+    setAudioInfoNote(null);
+    pendingAutoSubmitRef.current = false;
+    recordingLimitHitRef.current = false;
     if (!recorderSupported) {
       setClientAudioError(
-        "Live audio recording is unavailable in this browser. You can still upload an MP3/WAV/OPUS/M4A/AMR recording below."
+        "Live audio recording is unavailable in this browser. You can still upload an MP3, WAV, M4A, WEBM, OGG, or OPUS recording."
       );
       return;
     }
 
     try {
-      const audioConstraints: MediaTrackConstraints = speakerphonePreset
+      const preferredConstraints: MediaTrackConstraints = speakerphonePreset
         ? { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
         : { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: preferredConstraints });
+      } catch (constraintErr) {
+        const errName =
+          constraintErr instanceof DOMException ? constraintErr.name : "";
+        if (errName === "NotAllowedError" || errName === "SecurityError") {
+          throw constraintErr;
+        }
+        // Fallback if headset/browser rejects disabled echoCancellation/noiseSuppression
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
+
+      const audioTracks = stream.getAudioTracks();
+      if (audioTracks.length === 0 || audioTracks[0].readyState !== "live") {
+        stream.getTracks().forEach((t) => t.stop());
+        setClientAudioError(
+          "Microphone opened without an active audio stream. Check your input device and retry."
+        );
+        return;
+      }
       mediaStreamRef.current = stream;
 
-      // Live volume meter via Web Audio API AnalyserNode
+      audioTracks[0].onended = () => {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+          setAudioInfoNote(
+            "Microphone stopped by your device or another app. Saving the audio recorded so far."
+          );
+          stopAudioRecording(false);
+        }
+      };
+
+      // Live volume meter via Web Audio API AnalyserNode (resume suspended AudioContext!)
       try {
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
         if (AudioCtx) {
           const ctx = new AudioCtx();
+          if (ctx.state === "suspended") {
+            void ctx.resume();
+          }
           const source = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
           analyser.fftSize = 256;
@@ -475,11 +674,14 @@ export function InputPanel({
           const bins = new Uint8Array(analyser.frequencyBinCount);
           const updateMeter = () => {
             if (!audioCtxRef.current) return;
+            if (audioCtxRef.current.state === "suspended") {
+              void audioCtxRef.current.resume();
+            }
             analyser.getByteFrequencyData(bins);
             let sum = 0;
             for (let i = 0; i < bins.length; i += 1) sum += bins[i];
             const avg = sum / bins.length;
-            setMicLevel(Math.min(100, Math.round((avg / 140) * 100)));
+            setMicLevel(Math.min(100, Math.round((avg / 110) * 100)));
             meterRafRef.current = requestAnimationFrame(updateMeter);
           };
           meterRafRef.current = requestAnimationFrame(updateMeter);
@@ -495,11 +697,20 @@ export function InputPanel({
         "audio/mp4",
       ];
       const chosenMime =
-        preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+        preferredMimes.find((m) =>
+          typeof MediaRecorder.isTypeSupported === "function"
+            ? MediaRecorder.isTypeSupported(m)
+            : false
+        ) ?? "";
 
-      const recorder = chosenMime
-        ? new MediaRecorder(stream, { mimeType: chosenMime })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = chosenMime
+          ? new MediaRecorder(stream, { mimeType: chosenMime })
+          : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
 
       audioChunksRef.current = [];
       recorder.ondataavailable = (ev: BlobEvent) => {
@@ -508,51 +719,109 @@ export function InputPanel({
         }
       };
 
+      recorder.onerror = () => {
+        pendingAutoSubmitRef.current = false;
+        teardownAudioCaptureUI();
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+        setIsRecordingAudio(false);
+        setIsFinalizingAudio(false);
+        setClientAudioError(
+          "Audio recording was interrupted by the browser. Please retry or upload an audio clip."
+        );
+      };
+
       recorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
         mediaStreamRef.current = null;
-        const baseMime = (recorder.mimeType || "audio/webm").split(";")[0];
-        const ext = baseMime.includes("ogg")
+        setIsFinalizingAudio(false);
+        const shouldAutoSubmit = pendingAutoSubmitRef.current;
+        pendingAutoSubmitRef.current = false;
+
+        const baseMime = (recorder.mimeType || chosenMime || "audio/webm")
+          .split(";")[0]
+          .toLowerCase();
+        const normalizedMime =
+          baseMime === "audio/mp4" || baseMime === "video/mp4"
+            ? "audio/m4a"
+            : baseMime === "video/webm"
+            ? "audio/webm"
+            : baseMime;
+        const ext = normalizedMime.includes("ogg")
           ? "ogg"
-          : baseMime.includes("mp4")
+          : normalizedMime.includes("m4a")
           ? "m4a"
           : "webm";
-        const blob = new Blob(audioChunksRef.current, { type: baseMime });
+        const blob = new Blob(audioChunksRef.current, { type: normalizedMime });
         if (blob.size === 0) {
-          setClientAudioError("No audio captured. Please try speaking closer to the mic.");
+          setClientAudioError(
+            "No audio captured. Check microphone permission and speak closer to the mic."
+          );
           return;
         }
-        if (blob.size > maxUploadBytes) {
+        if (blob.size > maxUploadBytesRef.current) {
           setClientAudioError(
             `Recording exceeded ${maxMbLabel} MB (${formatBytes(blob.size)}). Please record a shorter clip.`
           );
           return;
         }
         const recordedFile = new File([blob], `call-recording.${ext}`, {
-          type: baseMime,
+          type: normalizedMime,
         });
-        onAudioFileChange(recordedFile);
+        onAudioFileChangeRef.current(recordedFile);
+        if (recordingLimitHitRef.current) {
+          setAudioInfoNote(
+            "Maximum 90-second clip captured. Review it below or click Analyze Risk."
+          );
+          recordingLimitHitRef.current = false;
+        }
+        if (shouldAutoSubmit) {
+          onSubmitAudioRef.current(recordedFile);
+        }
       };
 
       mediaRecorderRef.current = recorder;
       setRecordingSeconds(0);
-      recorder.start(250);
+      try {
+        recorder.start(250);
+      } catch {
+        recorder.start();
+      }
       setIsRecordingAudio(true);
 
       recordTimerRef.current = window.setInterval(() => {
         setRecordingSeconds((prev) => prev + 1);
       }, 1000);
-    } catch {
-      setClientAudioError(
-        "Microphone access was blocked or unavailable. Allow microphone permission in your browser to record live audio."
-      );
+    } catch (err) {
+      teardownAudioCaptureUI();
+      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      const errName = err instanceof DOMException ? err.name : "";
+      if (errName === "NotAllowedError" || errName === "SecurityError") {
+        setClientAudioError(
+          "Microphone permission denied. Allow microphone access in your browser address bar and retry."
+        );
+      } else if (errName === "NotFoundError") {
+        setClientAudioError(
+          "No microphone found. Connect a mic or upload an audio recording instead."
+        );
+      } else if (errName === "NotReadableError") {
+        setClientAudioError(
+          "Microphone is currently busy in another app/call. Close the other recorder or upload the saved clip."
+        );
+      } else {
+        setClientAudioError(
+          "Could not start audio recording. Please allow microphone permission or upload a recording below."
+        );
+      }
       setIsRecordingAudio(false);
     }
   };
 
   useEffect(() => {
     if (isRecordingAudio && recordingSeconds >= MAX_RECORDING_SECONDS) {
-      stopAudioRecording();
+      recordingLimitHitRef.current = true;
+      stopAudioRecording(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRecordingAudio, recordingSeconds]);
@@ -584,18 +853,25 @@ export function InputPanel({
 
   const validateAndSetAudio = (file: File | null) => {
     setClientAudioError(null);
+    setAudioInfoNote(null);
     if (!file) {
       onAudioFileChange(null);
       return;
     }
     const baseMime = (file.type || "").split(";")[0].toLowerCase();
+    if (UNSUPPORTED_AMR_TYPES.has(baseMime) || AMR_EXTENSION.test(file.name)) {
+      setClientAudioError(
+        "AMR (.amr) files are not supported by the voice AI engine yet. Please convert to MP3, WAV, M4A, WEBM, OGG, or OPUS, or use 'Record Call Audio' on speakerphone."
+      );
+      return;
+    }
     const typeAllowed =
       ALLOWED_AUDIO_TYPES.has(baseMime) ||
       ((!baseMime || baseMime === "application/octet-stream") &&
         ALLOWED_AUDIO_EXTENSIONS.test(file.name));
     if (!typeAllowed) {
       setClientAudioError(
-        "Unsupported audio format. Please upload MP3, WAV, M4A, WEBM, or OGG."
+        "Unsupported audio format. Please upload MP3, WAV, M4A, WEBM, OGG, or OPUS."
       );
       return;
     }
@@ -666,10 +942,10 @@ export function InputPanel({
   };
 
   const handleTextareaKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !loading && textContent.trim()) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !loading && (textContent.trim() || interimTranscript.trim())) {
       e.preventDefault();
-      if (isDictating) stopDictation();
-      onSubmitText();
+      const flushed = isDictating ? stopDictation(true) : textContent;
+      onSubmitText(flushed);
     }
   };
 
@@ -689,15 +965,20 @@ export function InputPanel({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (isDictating) stopDictation();
-    if (isRecordingAudio) stopAudioRecording();
+    if (isRecordingAudio) {
+      stopAudioRecording(true);
+      return;
+    }
 
     if (activeTab === "text") {
       onSubmitText();
     } else if (activeTab === "file") {
       onSubmitFile(decodedQrValues.length > 0 ? decodedQrValues : undefined);
     } else if (voiceSubMode === "dictate") {
-      onSubmitText();
+      const flushed = isDictating ? stopDictation(true) : textContent;
+      if (flushed.trim()) {
+        onSubmitText(flushed);
+      }
     } else {
       onSubmitAudio();
     }
@@ -705,25 +986,25 @@ export function InputPanel({
 
   const canSubmit =
     !loading &&
-    !isRecordingAudio &&
+    !isFinalizingAudio &&
     (activeTab === "text"
       ? textContent.trim().length > 0
       : activeTab === "file"
       ? selectedFile !== null && clientFileError === null
       : voiceSubMode === "dictate"
-      ? textContent.trim().length > 0
-      : audioFile !== null && clientAudioError === null);
+      ? textContent.trim().length > 0 || interimTranscript.trim().length > 0
+      : isRecordingAudio || (audioFile !== null && clientAudioError === null));
 
   return (
-    <section className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <section className="kavach-card rounded-2xl overflow-hidden">
       {/* 3-Tab Input Navigation */}
-      <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-50/80">
+      <div className="grid grid-cols-3 border-b border-[#d5e2eb] bg-[#f4f8fb]">
         <button
           type="button"
           onClick={() => onTabChange("text")}
           className={`flex items-center justify-center gap-1.5 sm:gap-2 py-3.5 px-2 sm:px-4 text-xs sm:text-sm font-semibold transition border-b-2 ${
             activeTab === "text"
-              ? "border-slate-900 text-slate-900 bg-white"
+              ? "border-[#0b6477] text-[#084d62] bg-white"
               : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/60"
           }`}
         >
@@ -736,7 +1017,7 @@ export function InputPanel({
           onClick={() => onTabChange("file")}
           className={`flex items-center justify-center gap-1.5 sm:gap-2 py-3.5 px-2 sm:px-4 text-xs sm:text-sm font-semibold transition border-b-2 ${
             activeTab === "file"
-              ? "border-slate-900 text-slate-900 bg-white"
+              ? "border-[#0b6477] text-[#084d62] bg-white"
               : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100/60"
           }`}
         >
@@ -754,17 +1035,17 @@ export function InputPanel({
           onClick={() => onTabChange("voice")}
           className={`flex items-center justify-center gap-1.5 sm:gap-2 py-3.5 px-2 sm:px-4 text-xs sm:text-sm font-semibold transition border-b-2 ${
             activeTab === "voice"
-              ? "border-purple-700 text-purple-900 bg-white"
-              : "border-transparent text-slate-500 hover:text-purple-800 hover:bg-purple-50/40"
+              ? "border-blue-700 text-blue-900 bg-white"
+              : "border-transparent text-slate-500 hover:text-blue-800 hover:bg-blue-50/40"
           }`}
         >
-          <PhoneIncoming className="h-4 w-4 shrink-0 text-purple-600" />
+          <PhoneIncoming className="h-4 w-4 shrink-0 text-blue-600" />
           <span className="truncate">{copy.tabVoice}</span>
           {(isDictating || isRecordingAudio) && (
             <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping shrink-0" />
           )}
           {audioFile && !isRecordingAudio && (
-            <span className="hidden sm:inline-block rounded-full bg-purple-100 text-purple-800 px-2 py-0.5 text-[10px] font-bold">
+            <span className="hidden sm:inline-block rounded-full bg-blue-100 text-blue-800 px-2 py-0.5 text-[10px] font-bold">
               Audio
             </span>
           )}
@@ -796,7 +1077,7 @@ export function InputPanel({
                     className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold transition disabled:opacity-50 ${
                       isDictating
                         ? "border-rose-300 bg-rose-50 text-rose-700 animate-pulse"
-                        : "border-purple-200 bg-purple-50 hover:bg-purple-100 text-purple-800"
+                        : "border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800"
                     }`}
                   >
                     {isDictating ? (
@@ -843,13 +1124,13 @@ export function InputPanel({
               onChange={(e) => onTextChange(e.target.value)}
               onKeyDown={handleTextareaKeyDown}
               placeholder={copy.textPlaceholder}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 transition"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0b6477] focus:outline-none focus:ring-2 focus:ring-cyan-700/15 transition"
             />
 
             {showLangSuggestion && detectedTextLang && onLanguageChange && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs text-indigo-950">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-cyan-200 bg-cyan-50/80 px-3 py-1.5 text-xs text-cyan-950">
                 <span className="inline-flex items-center gap-1.5">
-                  <Languages className="h-3.5 w-3.5 text-indigo-700 shrink-0" />
+                  <Languages className="h-3.5 w-3.5 text-cyan-800 shrink-0" />
                   <span>
                     Detected{" "}
                     <strong>
@@ -862,7 +1143,7 @@ export function InputPanel({
                 <button
                   type="button"
                   onClick={() => onLanguageChange(detectedTextLang)}
-                  className="rounded-md bg-indigo-700 hover:bg-indigo-800 px-2.5 py-1 text-[11px] font-bold text-white transition"
+                  className="rounded-md bg-[#0b6477] hover:bg-[#084d62] px-2.5 py-1 text-[11px] font-bold text-white transition"
                 >
                   Switch
                 </button>
@@ -870,7 +1151,7 @@ export function InputPanel({
             )}
 
             {isDictating && interimTranscript && (
-              <p className="rounded-lg bg-purple-50 border border-purple-200 px-3 py-1.5 text-xs text-purple-900 italic">
+              <p className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-1.5 text-xs text-blue-900 italic">
                 Listening: &ldquo;{interimTranscript}&rdquo;
               </p>
             )}
@@ -884,7 +1165,7 @@ export function InputPanel({
             {hasPreScanSignals && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/90 px-3 py-2 text-[11px] animate-fade-slide-up">
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-slate-600 mr-1">
-                  <Radar className="h-3.5 w-3.5 text-indigo-600" />
+                  <Radar className="h-3.5 w-3.5 text-cyan-700" />
                   {copy.preScan}
                 </span>
                 {preScan.urgentCues.map((cue) => (
@@ -907,7 +1188,7 @@ export function InputPanel({
                 {preScan.upiHandles.map((upi) => (
                   <span
                     key={upi}
-                    className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 font-mono text-indigo-900"
+                    className="rounded-md bg-cyan-50 border border-cyan-200 px-2 py-0.5 font-mono text-cyan-900"
                   >
                     UPI: {upi}
                   </span>
@@ -952,7 +1233,7 @@ export function InputPanel({
               }}
               className={`cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-all ${
                 dragActive
-                  ? "border-indigo-600 bg-indigo-50/50 scale-[1.005]"
+                  ? "border-[#0b6477] bg-cyan-50/55 scale-[1.005]"
                   : "border-slate-300 bg-slate-50/50 hover:border-slate-400 hover:bg-slate-50"
               }`}
             >
@@ -972,8 +1253,8 @@ export function InputPanel({
                       className="max-h-48 rounded-lg border border-slate-200 object-contain bg-white shadow-xs"
                     />
                   ) : (
-                    <div className="h-14 w-14 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center">
-                      <FileCheck2 className="h-7 w-7 text-indigo-600" />
+                    <div className="h-14 w-14 rounded-xl bg-cyan-50 border border-cyan-200 flex items-center justify-center">
+                      <FileCheck2 className="h-7 w-7 text-cyan-700" />
                     </div>
                   )}
                   <div className="inline-flex items-center gap-2 rounded-lg bg-white border border-slate-200 px-3 py-1.5 text-sm text-slate-800 shadow-xs">
@@ -1059,7 +1340,7 @@ export function InputPanel({
                 <button
                   type="button"
                   onClick={onOpenCameraQr}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 text-[11px] font-bold text-indigo-800 transition shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 px-2.5 py-1 text-[11px] font-bold text-cyan-900 transition shrink-0"
                 >
                   <Camera className="h-3.5 w-3.5" />
                   <span>Scan QR with Camera</span>
@@ -1106,7 +1387,7 @@ export function InputPanel({
                   }
                 }}
                 placeholder={copy.fileContextPlaceholder}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 transition"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0b6477] focus:outline-none focus:ring-2 focus:ring-cyan-700/15 transition"
               />
             </div>
           </div>
@@ -1115,27 +1396,27 @@ export function InputPanel({
         {/* TAB 3: VOICE / CALL SHIELD (VISHING) */}
         {activeTab === "voice" && (
           <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl bg-purple-50/70 border border-purple-200/80 px-4 py-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl bg-blue-50/70 border border-blue-200/80 px-4 py-3">
               <div className="flex items-start gap-2.5">
-                <PhoneIncoming className="h-5 w-5 text-purple-700 mt-0.5 shrink-0" />
+                <PhoneIncoming className="h-5 w-5 text-blue-700 mt-0.5 shrink-0" />
                 <div>
-                  <p className="text-xs sm:text-sm font-bold text-purple-950">
+                  <p className="text-xs sm:text-sm font-bold text-blue-950">
                     {copy.voiceBannerTitle}
                   </p>
-                  <p className="text-xs text-purple-800/90">
+                  <p className="text-xs text-blue-800/90">
                     {copy.voiceBannerDesc}
                   </p>
                 </div>
               </div>
 
-              <div className="inline-flex rounded-lg bg-white border border-purple-200 p-0.5 shrink-0 self-start sm:self-center">
+              <div className="inline-flex rounded-lg bg-white border border-blue-200 p-0.5 shrink-0 self-start sm:self-center">
                 <button
                   type="button"
                   onClick={() => onVoiceSubModeChange("dictate")}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     voiceSubMode === "dictate"
-                      ? "bg-purple-700 text-white"
-                      : "text-purple-800 hover:bg-purple-50"
+                      ? "bg-blue-700 text-white"
+                      : "text-blue-800 hover:bg-blue-50"
                   }`}
                 >
                   {copy.voiceModeDictate}
@@ -1145,8 +1426,8 @@ export function InputPanel({
                   onClick={() => onVoiceSubModeChange("audio")}
                   className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     voiceSubMode === "audio"
-                      ? "bg-purple-700 text-white"
-                      : "text-purple-800 hover:bg-purple-50"
+                      ? "bg-blue-700 text-white"
+                      : "text-blue-800 hover:bg-blue-50"
                   }`}
                 >
                   {copy.voiceModeAudio}
@@ -1165,7 +1446,7 @@ export function InputPanel({
                       className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition shadow-xs disabled:opacity-50 ${
                         isDictating
                           ? "bg-rose-600 hover:bg-rose-700 text-white"
-                          : "bg-purple-700 hover:bg-purple-800 text-white"
+                          : "kavach-btn-voice text-white"
                       }`}
                     >
                       {isDictating ? (
@@ -1186,7 +1467,7 @@ export function InputPanel({
                       disabled={isDictating}
                       value={speechLang}
                       onChange={(e) => setSpeechLang(e.target.value)}
-                      className="rounded-lg border border-purple-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-purple-600 focus:outline-none disabled:opacity-50 cursor-pointer"
+                      className="rounded-lg border border-blue-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-blue-600 focus:outline-none disabled:opacity-50 cursor-pointer"
                     >
                       {LANGUAGE_OPTIONS.map((opt) => (
                         <option key={opt.bcp47} value={opt.bcp47}>
@@ -1210,18 +1491,73 @@ export function InputPanel({
                 </div>
 
                 {isDictating && (
-                  <div className="flex items-center gap-2 rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-800">
-                    <span className="h-2.5 w-2.5 rounded-full bg-rose-600 animate-ping shrink-0" />
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-medium text-rose-800">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="h-2.5 w-2.5 rounded-full bg-rose-600 animate-ping shrink-0" />
+                      <span className="break-words">
+                        Listening ({speechLang}, stays active through pauses)…{" "}
+                        {interimTranscript ? `"${interimTranscript}"` : ""}
+                      </span>
+                    </div>
+                    {(textContent.trim() || interimTranscript.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const flushed = stopDictation(true);
+                          if (flushed.trim()) onSubmitText(flushed);
+                        }}
+                        className="rounded-md bg-rose-700 hover:bg-rose-800 px-2.5 py-1 text-[11px] font-bold text-white shrink-0 transition"
+                      >
+                        Stop &amp; Check Risk
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {speechHint && isDictating && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs text-blue-900">
+                    <span>{speechHint}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopDictation(true);
+                        onVoiceSubModeChange("audio");
+                      }}
+                      className="rounded-md bg-blue-700 hover:bg-blue-800 px-2.5 py-1 text-[11px] font-bold text-white shrink-0 transition"
+                    >
+                      Switch to Record Call Audio
+                    </button>
+                  </div>
+                )}
+
+                {!speechSupported && !speechError && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
                     <span>
-                      Listening ({speechLang})…{" "}
-                      {interimTranscript ? `"${interimTranscript}"` : ""}
+                      Live browser dictation is unavailable here. Use Gemini AI audio recording for accurate speakerphone transcription in any browser.
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => onVoiceSubModeChange("audio")}
+                      className="rounded-md bg-blue-700 hover:bg-blue-800 px-2.5 py-1 text-[11px] font-bold text-white shrink-0 transition"
+                    >
+                      Switch to Record Call Audio
+                    </button>
                   </div>
                 )}
 
                 {speechError && (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
-                    {speechError}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+                    <span>{speechError}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpeechError(null);
+                        onVoiceSubModeChange("audio");
+                      }}
+                      className="rounded-md bg-blue-700 hover:bg-blue-800 px-2.5 py-1 text-[11px] font-bold text-white shrink-0 transition"
+                    >
+                      Switch to Record Call Audio
+                    </button>
                   </div>
                 )}
 
@@ -1232,13 +1568,13 @@ export function InputPanel({
                   onChange={(e) => onTextChange(e.target.value)}
                   onKeyDown={handleTextareaKeyDown}
                   placeholder={copy.voicePlaceholder}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-700/15 transition"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15 transition"
                 />
 
                 {hasPreScanSignals && (
                   <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/90 px-3 py-2 text-[11px] animate-fade-slide-up">
                     <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-slate-600 mr-1">
-                      <Radar className="h-3.5 w-3.5 text-purple-600" />
+                      <Radar className="h-3.5 w-3.5 text-blue-600" />
                       {copy.preScan}
                     </span>
                     {preScan.urgentCues.map((cue) => (
@@ -1260,7 +1596,7 @@ export function InputPanel({
                     {preScan.upiHandles.map((upi) => (
                       <span
                         key={upi}
-                        className="rounded-md bg-indigo-50 border border-indigo-200 px-2 py-0.5 font-mono text-indigo-900"
+                        className="rounded-md bg-cyan-50 border border-cyan-200 px-2 py-0.5 font-mono text-cyan-900"
                       >
                         UPI: {upi}
                       </span>
@@ -1280,9 +1616,9 @@ export function InputPanel({
               <div className="space-y-3">
                 {/* Live Recorder + Audio Upload */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 flex flex-col justify-between gap-3">
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 flex flex-col justify-between gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs font-bold uppercase tracking-wider text-purple-900">
+                      <p className="text-xs font-bold uppercase tracking-wider text-blue-900">
                         {copy.recordTitle}
                       </p>
                       <p className="text-xs text-slate-600">
@@ -1298,8 +1634,8 @@ export function InputPanel({
                           onClick={() => setSpeakerphonePreset(true)}
                           className={`rounded-md border px-2 py-0.5 font-semibold transition ${
                             speakerphonePreset
-                              ? "border-purple-600 bg-purple-700 text-white"
-                              : "border-purple-200 bg-white text-purple-800"
+                              ? "border-blue-600 bg-blue-700 text-white"
+                              : "border-blue-200 bg-white text-blue-800"
                           }`}
                         >
                           Speakerphone Call
@@ -1310,38 +1646,49 @@ export function InputPanel({
                           onClick={() => setSpeakerphonePreset(false)}
                           className={`rounded-md border px-2 py-0.5 font-semibold transition ${
                             !speakerphonePreset
-                              ? "border-purple-600 bg-purple-700 text-white"
-                              : "border-purple-200 bg-white text-purple-800"
+                              ? "border-blue-600 bg-blue-700 text-white"
+                              : "border-blue-200 bg-white text-blue-800"
                           }`}
                         >
                           Speaking Myself
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         {isRecordingAudio ? (
-                          <button
-                            type="button"
-                            onClick={stopAudioRecording}
-                            className="inline-flex items-center gap-2 rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-2 text-xs font-bold text-white transition"
-                          >
-                            <Square className="h-3.5 w-3.5 fill-current" />
-                            <span>Stop ({formatDuration(recordingSeconds)})</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => stopAudioRecording(false)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-2 text-xs font-bold text-white transition"
+                            >
+                              <Square className="h-3.5 w-3.5 fill-current" />
+                              <span>Stop ({formatDuration(recordingSeconds)})</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => stopAudioRecording(true)}
+                              className="inline-flex items-center gap-1.5 rounded-lg kavach-btn-primary px-3 py-2 text-xs font-bold text-white transition"
+                            >
+                              <span>Stop &amp; Analyze</span>
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"
                             onClick={() => void startAudioRecording()}
-                            disabled={loading}
-                            className="inline-flex items-center gap-2 rounded-lg bg-purple-700 hover:bg-purple-800 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-white transition"
+                            disabled={loading || isFinalizingAudio}
+                            className="inline-flex items-center gap-2 rounded-lg kavach-btn-voice disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-white transition"
                           >
                             <Mic className="h-3.5 w-3.5" />
-                            <span>{copy.startRecording}</span>
+                            <span>
+                              {isFinalizingAudio ? "Processing audio…" : copy.startRecording}
+                            </span>
                           </button>
                         )}
                         {isRecordingAudio && (
                           <div className="flex-1 flex items-center gap-2 min-w-[100px]">
-                            <div className="flex-1 h-2 rounded-full bg-purple-100 overflow-hidden">
+                            <div className="flex-1 h-2 rounded-full bg-blue-100 overflow-hidden">
                               <div
                                 className="h-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-600 transition-all duration-75"
                                 style={{ width: `${Math.max(4, micLevel)}%` }}
@@ -1373,20 +1720,20 @@ export function InputPanel({
                     }}
                     className={`cursor-pointer rounded-xl border-2 border-dashed p-4 flex flex-col items-center justify-center text-center transition ${
                       audioDragActive
-                        ? "border-purple-600 bg-purple-50"
-                        : "border-slate-300 bg-slate-50/50 hover:border-purple-400 hover:bg-purple-50/30"
+                        ? "border-blue-600 bg-blue-50"
+                        : "border-slate-300 bg-slate-50/50 hover:border-blue-400 hover:bg-blue-50/30"
                     }`}
                   >
                     <input
                       ref={audioInputRef}
                       type="file"
-                      accept="audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/opus,audio/amr,audio/mp4,.mp3,.wav,.m4a,.webm,.ogg,.opus,.amr"
+                      accept="audio/mpeg,audio/wav,audio/webm,audio/ogg,audio/opus,audio/mp4,audio/m4a,.mp3,.wav,.m4a,.webm,.ogg,.opus"
                       className="hidden"
                       onChange={(e) =>
                         validateAndSetAudio(e.target.files?.[0] ?? null)
                       }
                     />
-                    <AudioLines className="h-6 w-6 text-purple-600 mb-1.5" />
+                    <AudioLines className="h-6 w-6 text-blue-600 mb-1.5" />
                     <p className="text-xs font-bold text-slate-800">
                       {copy.uploadAudioTitle}
                     </p>
@@ -1397,10 +1744,10 @@ export function InputPanel({
                 </div>
 
                 {audioFile && audioPreviewUrl && (
-                  <div className="rounded-xl border border-purple-200 bg-white p-3.5 space-y-2.5 shadow-xs">
+                  <div className="rounded-xl border border-blue-200 bg-white p-3.5 space-y-2.5 shadow-xs">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <AudioLines className="h-4 w-4 text-purple-700 shrink-0" />
+                        <AudioLines className="h-4 w-4 text-blue-700 shrink-0" />
                         <span className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
                           {audioFile.name}
                         </span>
@@ -1428,6 +1775,12 @@ export function InputPanel({
                   {copy.recordingConsentNote}
                 </p>
 
+                {audioInfoNote && (
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-medium text-blue-900">
+                    {audioInfoNote}
+                  </div>
+                )}
+
                 {clientAudioError && (
                   <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
                     {clientAudioError}
@@ -1448,7 +1801,7 @@ export function InputPanel({
                           key={chip}
                           type="button"
                           onClick={() => onAudioContextChange(chip)}
-                          className="rounded-full border border-purple-200 bg-purple-50/70 hover:bg-purple-100 px-2.5 py-0.5 text-[11px] font-medium text-purple-800 transition"
+                          className="rounded-full border border-blue-200 bg-blue-50/70 hover:bg-blue-100 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 transition"
                         >
                           + {chip}
                         </button>
@@ -1467,7 +1820,7 @@ export function InputPanel({
                       }
                     }}
                     placeholder={copy.audioContextPlaceholder}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-700/15 transition"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15 transition"
                   />
                 </div>
               </div>
@@ -1483,9 +1836,9 @@ export function InputPanel({
                 type="checkbox"
                 checked={verificationRequested}
                 onChange={(e) => onVerificationChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                className="h-4 w-4 rounded border-slate-300 text-[#0b6477] focus:ring-cyan-700"
               />
-              <SearchCheck className="h-4 w-4 text-indigo-600 shrink-0" />
+              <SearchCheck className="h-4 w-4 text-cyan-700 shrink-0" />
               <span>{copy.groundingToggle}</span>
             </label>
 
@@ -1497,9 +1850,9 @@ export function InputPanel({
                 type="checkbox"
                 checked={autoSpeak}
                 onChange={(e) => onAutoSpeakChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-purple-700 focus:ring-purple-700"
+                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
               />
-              <Volume2 className="h-4 w-4 text-purple-600 shrink-0" />
+              <Volume2 className="h-4 w-4 text-blue-600 shrink-0" />
               <span>{copy.autoSpeakToggle}</span>
             </label>
           </div>
@@ -1518,7 +1871,7 @@ export function InputPanel({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 hover:bg-slate-800 active:scale-[0.99] disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-2.5 transition shadow-xs"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl kavach-btn-primary active:scale-[0.99] disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-2.5 transition shadow-xs"
             >
               {loading ? (
                 <>

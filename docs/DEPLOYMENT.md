@@ -9,7 +9,8 @@ KavachPay AI deploys as a single non-root container image built from the reposit
 | Variable | Default | Required | Purpose |
 | :--- | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | `""` | **Yes** | Server-only Gemini API key (store in Secret Manager) |
-| `GEMINI_MODEL` | `gemini-4-hydrogen` | No | Active Gemini extraction/grounding model ID |
+| `GEMINI_MODEL` | `gemini-helium` | No | Active Gemini extraction/grounding model ID |
+| `GEMINI_TRANSCRIBE_MODEL` | `gemini-transcribe-1` | No | Dedicated Gemini STT model ID (`v1beta`, diarization + verbatim) |
 | `GEMINI_TTS_MODEL` | `gemini-3.8-flash-lite-tts` | No | Optional Gemini TTS model ID (`v1beta`) for `/api/v1/tts` |
 | `TTS_MAX_CHARS` | `600` | No | Max characters sent to `/api/v1/tts` |
 | `MAX_UPLOAD_BYTES` | `5242880` (5 MB) | No | Max screenshot/PDF/audio upload size |
@@ -38,7 +39,7 @@ gcloud run deploy geminisprint \
   --region europe-west1 \
   --port 8080 \
   --allow-unauthenticated \
-  --set-env-vars="GEMINI_MODEL=gemini-4-hydrogen" \
+  --set-env-vars="GEMINI_MODEL=gemini-helium,GEMINI_TRANSCRIBE_MODEL=gemini-transcribe-1" \
   --set-secrets="GEMINI_API_KEY=GEMINI_API_KEY:latest"
 ```
 
@@ -84,7 +85,7 @@ In **Google Cloud Console → Cloud Run → Your Service → Edit Continuous Dep
 - **Build type:** `Dockerfile` (`/Dockerfile`)
 - **Container port:** `8080`
 - **Authentication:** Allow unauthenticated invocations (for public web access)
-- **Variables & Secrets:** `GEMINI_API_KEY` (Secret Manager reference recommended), optional `GEMINI_MODEL=gemini-4-hydrogen`
+- **Variables & Secrets:** `GEMINI_API_KEY` (Secret Manager reference recommended), optional `GEMINI_MODEL=gemini-helium`, `GEMINI_TRANSCRIBE_MODEL=gemini-transcribe-1`
 
 > **Note:** Check **Cloud Build → Triggers** to ensure you do not have duplicate triggers watching the same branch and deploying unintended services.
 
@@ -95,7 +96,7 @@ In **Google Cloud Console → Cloud Run → Your Service → Edit Continuous Dep
 1. **Health endpoints:**
    ```bash
    curl https://aikavachpay.cloud.run/health
-   # Expected: {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true,"tts_available":true,...}
+   # Expected: {"status":"ok","model":"gemini-helium","transcribe_model":"gemini-transcribe-1","api_key_configured":true,"tts_available":true,...}
    curl https://aikavachpay.cloud.run/health/ready
    ```
 2. **UI & PWA check:** Header badge shows green **AI Shield Online**, `manifest.json` and `sw.js` load cleanly (`200 OK`) for installable offline support.

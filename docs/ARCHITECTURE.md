@@ -94,8 +94,8 @@ If a buffering proxy fails before streaming progress begins (non-HTTP network er
 ### 2. AI Extraction vs. Deterministic Verdict Boundary
 | Concern | Handled By | Why |
 | :--- | :--- | :--- |
-| Reading messy screenshots, PDFs, call audio, code-switched regional text | Gemini (`gemini-4-hydrogen`) | Multimodal & multilingual understanding across 14 Indian language modes plus Romanized regional speech |
-| Fraud indicator triggering & severity (`high`/`medium`/`low`) | Python `rules_engine.py` | Reproducible, auditable, testable rules (44 `pytest` cases) |
+| Reading messy screenshots, PDFs, call audio, code-switched regional text | Gemini (`gemini-helium`) + `gemini-transcribe-1` (`v1beta`) | Dedicated diarized STT (`VERBATIM` + Indian scam vocabulary) with Stage 2 multimodal triage and multilingual understanding across 14 Indian language modes |
+| Fraud indicator triggering & severity (`high`/`medium`/`low`) | Python `rules_engine.py` | Reproducible, auditable, testable rules (47 `pytest` cases) |
 | Final `risk_category` (`HIGH_RISK`, `VERIFY_INDEPENDENTLY`, `SAFE_LOOKING`) | Python `decision_builder.py` | Prevents LLM hallucination or prompt injection from marking a high-risk scam as safe |
 | GSTIN format, state code, mod-36 check digit, IFSC & invoice arithmetic | Python `Decimal` math | Exact arithmetic (`tolerance > ₹2.00`), 11-char IFSC check, and standard Indian GST slab enforcement (`0, 0.25, 3, 5, 12, 18, 28%`) |
 | URL, `.bank.in`, typosquatting & `upi://pay|collect|mandate` inspection | Python `urllib.parse.urlparse` | Zero network I/O (no SSRF risk); catches homoglyphs/punycode, ASCII lookalikes, `.bank.in` allowlist, shorteners, suspicious TLDs, and AutoPay mandates |
@@ -121,7 +121,7 @@ If a buffering proxy fails before streaming progress begins (non-HTTP network er
 
 ### 4. Voice Phishing (Vishing) & Multimodal Audio Flow
 1. **Live Dictate (`Web Speech API`):** Converts spoken Indian languages straight into editable text in the browser before submission.
-2. **Record / Upload Audio (`MediaRecorder` / file input):** Captures live audio (up to 90s, max 5 MB) with a **live mic volume meter** (`AudioContext` + `AnalyserNode`) and **Speakerphone Call vs. Speaking Myself** echo/noise-suppression preset. Accepts **MP3, WAV, M4A, WEBM, OGG, WhatsApp `.opus`, and Android `.amr`**, verifies magic bytes & duration bounds on the backend, prompts Gemini for `Caller:` / `Victim:` diarized `transcript_excerpt`, lets users **edit & re-check** transcripts inline, and runs multilingual + Romanized vishing regex rules on top.
+2. **Record / Upload Audio (`MediaRecorder` / file input):** Captures live audio (up to 90s, max 5 MB) with a **live mic volume meter** (`AudioContext` auto-resumed + `AnalyserNode`), **Stop & Analyze** one-tap submit, MIME/constraint/track-interrupt fallbacks, and **Speakerphone Call vs. Speaking Myself** echo/noise-suppression preset. Accepts **MP3, WAV, M4A, WEBM, OGG, and WhatsApp `.opus`** (normalizes `audio/mp4` → `audio/m4a` for Gemini; returns a clear `415` conversion hint for `.amr`), verifies magic bytes & duration bounds on the backend, runs Stage 1 **`gemini-transcribe-1`** (`v1beta`, `VERBATIM` + diarization + Indian scam custom vocabulary) with Stage 2 **`gemini-helium`** triage (falling back to direct multimodal audio if Stage 1 is unavailable, or deterministic **`partial_fallback`** on the transcript if Stage 2 fails), lets users **edit & re-check** transcripts inline, and runs multilingual + Romanized vishing regex rules on top.
 3. **Spoken Readout (`speechSynthesis` + opt-in Gemini TTS):** Reads localized verdict summaries aloud in the matching Indian locale voice, warns if the OS lacks an installed regional voice, and provides an opt-in **AI Voice** button (`POST /api/v1/tts` using `gemini-3.8-flash-lite-tts` on `v1beta`, PII-redacted and capped at `600` chars, returning `audio/wav`).
 
 ### 5. Multilingual Localization Architecture (14 Indian Language Modes)

@@ -70,7 +70,7 @@ export function QuickWizardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-3 sm:p-5"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#061826]/65 backdrop-blur-xs p-3 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-label="Offline Quick Scam Check & Flashcards"
@@ -80,12 +80,12 @@ export function QuickWizardModal({
         className="w-full max-w-2xl max-h-[90vh] overflow-y-auto thin-scrollbar rounded-2xl bg-white shadow-2xl border border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-slate-900 text-white px-5 py-4">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 kavach-modal-header text-white px-5 py-4">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="h-5 w-5 text-emerald-400 shrink-0" />
+            <Sparkles className="h-5 w-5 text-teal-300 shrink-0" />
             <div>
               <h2 className="text-base font-bold">Offline Quick Check &amp; Scam Guide</h2>
-              <p className="text-xs text-slate-300">Works with zero internet — instant answer in 10 seconds</p>
+              <p className="text-xs text-sky-100/80">Works with zero internet — instant answer in 10 seconds</p>
             </div>
           </div>
           <button
@@ -104,7 +104,7 @@ export function QuickWizardModal({
             onClick={() => setTab("wizard")}
             className={`py-3 flex items-center justify-center gap-1.5 border-b-2 transition ${
               tab === "wizard"
-                ? "border-slate-900 text-slate-900 bg-white"
+                ? "border-[#0b6477] text-[#084d62] bg-white"
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
@@ -116,7 +116,7 @@ export function QuickWizardModal({
             onClick={() => setTab("cards")}
             className={`py-3 flex items-center justify-center gap-1.5 border-b-2 transition ${
               tab === "cards"
-                ? "border-slate-900 text-slate-900 bg-white"
+                ? "border-[#0b6477] text-[#084d62] bg-white"
                 : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
@@ -248,7 +248,7 @@ export function QuickWizardModal({
                       <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                         {card.badge}
                       </span>
-                      <span className="text-[10px] font-semibold text-indigo-700">
+                      <span className="text-[10px] font-semibold text-cyan-800">
                         {isFlipped ? "Tap for trick" : "Tap for golden rule"}
                       </span>
                     </div>

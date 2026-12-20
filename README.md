@@ -8,7 +8,7 @@
 [![Tests](https://img.shields.io/badge/pytest-44%20passed-16a34a?style=flat-square)](#3-run-backend-tests)
 [![PWA](https://img.shields.io/badge/PWA-Installable%20%2B%20Offline%20Guide-0ea5e9?style=flat-square)](#key-features)
 
-**KavachPay AI** is a full-stack, multilingual, voice-interactive Indian financial fraud and risk triage web application. It combines **Gemini (`gemini-4-hydrogen`)** via the official `google-genai` SDK with a **deterministic Python fraud & GSTIN/invoice arithmetic audit engine**, optional **Google Search grounding**, and a single-container React + FastAPI deployment on **Google Cloud Run**.
+**KavachPay AI** is a full-stack, multilingual, voice-interactive Indian financial fraud and risk triage web application. It combines **Gemini (`gemini-helium`)**, dedicated **`gemini-transcribe-1`** speech-to-text with speaker diarization (`v1beta`), and **`gemini-3.8-flash-lite-tts`** (`v1beta`) via the official `google-genai` SDK with a **deterministic Python fraud & GSTIN/invoice arithmetic audit engine**, optional **Google Search grounding**, and a single-container React + FastAPI deployment on **Google Cloud Run**.
 
 **Live App:** [https://aikavachpay.cloud.run](https://aikavachpay.cloud.run)
 
@@ -43,7 +43,7 @@
 - **Multimodal Scam Triage (3 Input Tabs + Window Drag-and-Drop)**
   - **Text / URL / UPI:** Paste suspicious SMS, WhatsApp forwards, phishing links, `upi://pay` / `collect` / `mandate` deep links, or invoice text — with instant offline client-side pre-scanning (URLs, UPI handles, GSTINs, regional/English scam cues) and **input script auto-detection** (*"Switch to हिन्दी?"* pill).
   - **Screenshot / PDF:** Drag-and-drop (anywhere on the window), click, or `Ctrl+V` clipboard paste for PNG, JPEG, WEBP, and PDF files (up to 5 MB, magic-byte verified, image dimensions checked, pure-Python EXIF/metadata stripping, PDF page-count/JavaScript/hidden `/URI` inspection). Includes **universal offline QR code decoding** (`BarcodeDetector` + `jsQR` fallback for Firefox/Safari), a **Safe Camera QR Inspector** (never opens or pays links), and a visual **UPI Payment / AutoPay Mandate Preview Card**.
-  - **Voice / Call Shield (Vishing):** Live microphone dictation (`Web Speech API`), live recording (`MediaRecorder`, up to 90s) with a **live mic volume meter** and **Speakerphone Call vs. Speaking Myself** mic-constraint preset, or call/WhatsApp audio upload (`MP3`, `WAV`, `M4A`, `WEBM`, `OGG`, **`OPUS`**, **`AMR`**, up to 5 MB). Gemini labels **`Caller:` / `Victim:`** turns in `transcript_excerpt`, which you can **edit & re-check** inline.
+  - **Voice / Call Shield (Vishing):** Live microphone dictation (`Web Speech API` with auto-restart across pauses, duplicate guard, and 1-click fallback to audio recording), live recording (`MediaRecorder`, up to 90s) with a **live mic volume meter**, **Stop & Analyze**, constraint/MIME fallbacks, and **Speakerphone Call vs. Speaking Myself** preset, or call/WhatsApp audio upload (`MP3`, `WAV`, `M4A`, `WEBM`, `OGG`, **`OPUS`**, up to 5 MB; `.amr` returns a clear 415 conversion hint). Stage 1 uses **`gemini-transcribe-1`** (`v1beta`, `VERBATIM` + diarization + Indian scam custom vocabulary) with Stage 2 **`gemini-helium`** triage and deterministic **`partial_fallback`** if Stage 2 fails. Labels **`Caller:` / `Victim:` / `Speaker 1:` / `Speaker 2:`** turns in `transcript_excerpt`, which you can **edit & re-check** inline.
 - **Voice-Interactive Readout (Browser + Optional Gemini AI Voice)**
   - One-click **Read Aloud / Stop Voice** (`speechSynthesis`), missing-voice warning when a browser lacks a regional voice, plus an opt-in **AI Voice** button (`POST /api/v1/tts` via `gemini-3.8-flash-lite-tts` on `v1beta`, PII-redacted, max 600 chars) and optional **Speak verdict aloud** toggle with public/call privacy caution.
 - **Explicit Manual Trigger**
@@ -157,7 +157,7 @@ GeminiSprint/
 │   │   ├── i18n.py             # Backend localization for 14 Indian language modes
 │   │   └── logging_config.py   # Structured JSON logging with automatic PII redaction
 │   └── tests/
-│       ├── test_api.py         # Endpoint, SSE, Opus/AMR, TTS, CSP/HSTS, XFF rate-limit, PDF tests
+│       ├── test_api.py         # Endpoint, SSE, Opus/AMR 415, two-stage audio, TTS, CSP/HSTS, XFF tests
 │       └── test_rules_engine.py # Rules, .bank.in, typosquats, BEC, DLT, IFSC, 14-lang & media tests
 └── frontend/
     ├── package.json            # React 18, Vite, Tailwind, lucide-react, jsqr
@@ -187,7 +187,7 @@ GeminiSprint/
         └── components/
             ├── HeaderBanner.tsx        # /health status, 14-lang selector, Simple Mode, Quick Check, 1930
             ├── SampleBar.tsx           # 5 localized scenario loader cards (manual analyze trigger)
-            ├── InputPanel.tsx          # Text/File/Voice tabs, QR preview, mic meter, Opus/AMR, lang detect
+            ├── InputPanel.tsx          # Text/File/Voice tabs, QR preview, resilient mic/dictation, Opus, lang detect
             ├── ResultDashboard.tsx     # Verdict, TTS + AI Voice, Poster PNG, Print/PDF, chips, editable transcript
             ├── ReportDraftCard.tsx     # Multi-UTR 1930 builder, defang toggle, GSTIN verify & portal links
             ├── RecoveryGuideModal.tsx  # Focus-trapped guide, searchable 14 banks, persisted 7-item checklist
@@ -236,7 +236,7 @@ cd backend
 pip install -r requirements-dev.txt
 pytest -v
 ```
-All **44 unit and API tests** run with mocked Gemini calls (zero live API quota used).
+All **47 unit and API tests** run with mocked Gemini calls (zero live API quota used).
 
 ### 4. Production Frontend Build Check
 ```bash
@@ -257,12 +257,12 @@ gcloud run deploy geminisprint \
   --region europe-west1 \
   --port 8080 \
   --allow-unauthenticated \
-  --set-env-vars="GEMINI_MODEL=gemini-4-hydrogen" \
+  --set-env-vars="GEMINI_MODEL=gemini-helium,GEMINI_TRANSCRIBE_MODEL=gemini-transcribe-1" \
   --set-secrets="GEMINI_API_KEY=GEMINI_API_KEY:latest"
 ```
 
 Verify deployment:
 ```bash
 curl https://<your-cloud-run-url>/health
-# {"status":"ok","model":"gemini-4-hydrogen","api_key_configured":true,"tts_available":true,"max_text_chars":12000,"max_upload_bytes":5242880,"max_audio_duration_seconds":300}
+# {"status":"ok","model":"gemini-helium","transcribe_model":"gemini-transcribe-1","api_key_configured":true,"tts_available":true,"max_text_chars":12000,"max_upload_bytes":5242880,"max_audio_duration_seconds":300}
 ```

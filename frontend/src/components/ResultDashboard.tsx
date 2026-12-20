@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldAlert,
   ShieldQuestion,
@@ -70,8 +70,8 @@ const CATEGORY_STYLES: Record<
   }
 > = {
   HIGH_RISK: {
-    outer: "border-2 border-rose-500 bg-rose-50/90 shadow-md",
-    topBar: "bg-gradient-to-r from-rose-700 to-rose-600 text-white",
+    outer: "border-2 border-rose-500/90 bg-gradient-to-b from-rose-50 to-white shadow-[0_12px_30px_-16px_rgba(190,18,60,0.35)]",
+    topBar: "bg-gradient-to-r from-[#881337] via-rose-700 to-rose-600 text-white",
     headline: "STOP — LIKELY SCAM (DO NOT PAY OR SHARE)",
     actionCallout: "bg-rose-100/90 border-rose-300 text-rose-950",
     actionText:
@@ -80,8 +80,8 @@ const CATEGORY_STYLES: Record<
     Icon: ShieldAlert,
   },
   VERIFY_INDEPENDENTLY: {
-    outer: "border-2 border-amber-500 bg-amber-50/90 shadow-md",
-    topBar: "bg-gradient-to-r from-amber-600 to-amber-500 text-white",
+    outer: "border-2 border-amber-500/90 bg-gradient-to-b from-amber-50 to-white shadow-[0_12px_30px_-16px_rgba(180,83,9,0.28)]",
+    topBar: "bg-gradient-to-r from-[#92400e] via-amber-600 to-amber-500 text-white",
     headline: "PAUSE — VERIFY BEFORE ACTING",
     actionCallout: "bg-amber-100/90 border-amber-300 text-amber-950",
     actionText:
@@ -90,8 +90,8 @@ const CATEGORY_STYLES: Record<
     Icon: ShieldQuestion,
   },
   SAFE_LOOKING: {
-    outer: "border-2 border-emerald-500 bg-emerald-50/90 shadow-md",
-    topBar: "bg-gradient-to-r from-emerald-700 to-emerald-600 text-white",
+    outer: "border-2 border-emerald-500/90 bg-gradient-to-b from-emerald-50 to-white shadow-[0_12px_30px_-16px_rgba(4,120,87,0.26)]",
+    topBar: "bg-gradient-to-r from-[#065f46] via-emerald-700 to-teal-600 text-white",
     headline: "LOOKS SAFE — NO SCAM SIGNALS FOUND",
     actionCallout: "bg-emerald-100/90 border-emerald-300 text-emerald-950",
     actionText:
@@ -238,7 +238,9 @@ export function ResultDashboard({
   const [missingVoiceWarn, setMissingVoiceWarn] = useState(false);
   const [aiVoiceLoading, setAiVoiceLoading] = useState(false);
   const [aiVoiceError, setAiVoiceError] = useState<string | null>(null);
-  const [aiAudioEl, setAiAudioEl] = useState<HTMLAudioElement | null>(null);
+  const aiAudioRef = useRef<HTMLAudioElement | null>(null);
+  const aiAudioUrlRef = useRef<string | null>(null);
+  const voicesTimerRef = useRef<number | null>(null);
   const [copiedChip, setCopiedChip] = useState<string | null>(null);
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [editedTranscript, setEditedTranscript] = useState(result.transcript_excerpt ?? "");
@@ -248,14 +250,28 @@ export function ResultDashboard({
   const nativeShareSupported =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
+  const releaseAiAudio = () => {
+    if (aiAudioRef.current) {
+      aiAudioRef.current.pause();
+      aiAudioRef.current.currentTime = 0;
+      aiAudioRef.current = null;
+    }
+    if (aiAudioUrlRef.current) {
+      URL.revokeObjectURL(aiAudioUrlRef.current);
+      aiAudioUrlRef.current = null;
+    }
+  };
+
   const stopSpeaking = () => {
+    if (voicesTimerRef.current !== null) {
+      window.clearTimeout(voicesTimerRef.current);
+      voicesTimerRef.current = null;
+    }
     if (ttsSupported) {
+      window.speechSynthesis.onvoiceschanged = null;
       window.speechSynthesis.cancel();
     }
-    if (aiAudioEl) {
-      aiAudioEl.pause();
-      aiAudioEl.currentTime = 0;
-    }
+    releaseAiAudio();
     setIsSpeaking(false);
   };
 
@@ -272,18 +288,21 @@ export function ResultDashboard({
       const blob = await synthesizeSpeechTts(script, language);
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
-      setAiAudioEl(audio);
+      aiAudioRef.current = audio;
+      aiAudioUrlRef.current = url;
       audio.onplay = () => setIsSpeaking(true);
       audio.onended = () => {
         setIsSpeaking(false);
-        URL.revokeObjectURL(url);
+        releaseAiAudio();
       };
       audio.onerror = () => {
         setIsSpeaking(false);
-        URL.revokeObjectURL(url);
+        releaseAiAudio();
+        setAiVoiceError("Audio playback failed in this browser. Try Read Aloud instead.");
       };
       await audio.play();
     } catch (err) {
+      releaseAiAudio();
       setAiVoiceError(err instanceof Error ? err.message : "AI voice unavailable.");
     } finally {
       setAiVoiceLoading(false);
@@ -302,8 +321,9 @@ export function ResultDashboard({
 
   const speakVerdict = () => {
     if (!ttsSupported) return;
-    window.speechSynthesis.cancel();
+    stopSpeaking();
     setMissingVoiceWarn(false);
+    setAiVoiceError(null);
     const topReasons =
       result.indicators.length > 0
         ? `${result.indicators
@@ -315,22 +335,50 @@ export function ResultDashboard({
     const utterance = new SpeechSynthesisUtterance(script);
     utterance.lang = langMeta.bcp47;
     utterance.rate = 0.96;
-    const voices = window.speechSynthesis.getVoices();
-    const exactMatch =
-      voices.find((v) => v.lang.toLowerCase() === langMeta.bcp47.toLowerCase()) ??
-      voices.find((v) => v.lang.toLowerCase().startsWith(language));
-    const preferred =
-      exactMatch ??
-      voices.find((v) => v.lang.toLowerCase() === "en-in") ??
-      voices.find((v) => v.lang.toLowerCase().startsWith("en"));
-    if (language !== "en" && voices.length > 0 && !exactMatch) {
-      setMissingVoiceWarn(true);
+    const pickAndSpeak = () => {
+      const voices = window.speechSynthesis.getVoices();
+      const exactMatch =
+        voices.find((v) => v.lang.toLowerCase() === langMeta.bcp47.toLowerCase()) ??
+        voices.find((v) => v.lang.toLowerCase().startsWith(language));
+      const preferred =
+        exactMatch ??
+        voices.find((v) => v.lang.toLowerCase() === "en-in") ??
+        voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+      if (language !== "en" && voices.length > 0 && !exactMatch) {
+        setMissingVoiceWarn(true);
+      }
+      if (preferred) utterance.voice = preferred;
+      utterance.onstart = () => setIsSpeaking(true);
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => {
+        setIsSpeaking(false);
+        setAiVoiceError("Device voice could not speak here. Click 'AI Voice' for server-generated audio.");
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+    if (window.speechSynthesis.getVoices().length === 0) {
+      let fired = false;
+      voicesTimerRef.current = window.setTimeout(() => {
+        voicesTimerRef.current = null;
+        if (!fired) {
+          fired = true;
+          pickAndSpeak();
+        }
+      }, 250);
+      window.speechSynthesis.onvoiceschanged = () => {
+        window.speechSynthesis.onvoiceschanged = null;
+        if (voicesTimerRef.current !== null) {
+          window.clearTimeout(voicesTimerRef.current);
+          voicesTimerRef.current = null;
+        }
+        if (!fired) {
+          fired = true;
+          pickAndSpeak();
+        }
+      };
+    } else {
+      pickAndSpeak();
     }
-    if (preferred) utterance.voice = preferred;
-    utterance.onstart = () => setIsSpeaking(true);
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    window.speechSynthesis.speak(utterance);
   };
 
   // Reset interactive local state when switching to a different analysis result
@@ -348,9 +396,7 @@ export function ResultDashboard({
       speakVerdict();
     }
     return () => {
-      if (ttsSupported) {
-        window.speechSynthesis.cancel();
-      }
+      stopSpeaking();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result.analysis_id]);
@@ -405,7 +451,7 @@ export function ResultDashboard({
       items.push({ label: "URL", value: defanged, copyValue: defanged, tone: "bg-amber-50 border-amber-200 text-amber-900" });
     });
     a.upi_ids.forEach((v) =>
-      items.push({ label: "UPI", value: v, copyValue: v, tone: "bg-indigo-50 border-indigo-200 text-indigo-900" })
+      items.push({ label: "UPI", value: v, copyValue: v, tone: "bg-cyan-50 border-cyan-200 text-cyan-900" })
     );
     a.phone_numbers.forEach((v) =>
       items.push({ label: "Phone", value: v, copyValue: v, tone: "bg-rose-50 border-rose-200 text-rose-900" })
@@ -587,7 +633,7 @@ export function ResultDashboard({
       <section
         role="status"
         aria-live="polite"
-        className={`rounded-xl overflow-hidden ${theme.outer}`}
+        className={`rounded-2xl overflow-hidden ${theme.outer}`}
       >
         {/* High-Contrast Top Signal Strip */}
         <div
@@ -688,9 +734,20 @@ export function ResultDashboard({
 
         <div className="p-4 sm:p-5 space-y-4">
           {aiVoiceError && (
-            <div className="no-print flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
-              <Info className="h-3.5 w-3.5 text-amber-700 mt-0.5 shrink-0" />
-              <span>{aiVoiceError}</span>
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+              <div className="flex items-start gap-2">
+                <Info className="h-3.5 w-3.5 text-amber-700 mt-0.5 shrink-0" />
+                <span>{aiVoiceError}</span>
+              </div>
+              {ttsSupported && (
+                <button
+                  type="button"
+                  onClick={speakVerdict}
+                  className="rounded-md border border-amber-400 bg-white hover:bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-950 shrink-0 transition"
+                >
+                  Use Browser Voice
+                </button>
+              )}
             </div>
           )}
 
@@ -944,11 +1001,11 @@ export function ResultDashboard({
 
       {/* Extracted Call Audio Transcript (editable + speaker labels) */}
       {highlightedTranscript && (
-        <section className="bg-white rounded-xl border border-purple-200 p-4 sm:p-5 shadow-sm space-y-3">
+        <section className="kavach-card rounded-2xl border-blue-200 p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <AudioLines className="h-4 w-4 text-purple-700" />
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              <AudioLines className="h-4 w-4 text-blue-700" />
+              <h3 className="text-sm font-bold text-[#082032] uppercase tracking-wider">
                 {copy.transcriptHeading}
               </h3>
             </div>
@@ -962,7 +1019,7 @@ export function ResultDashboard({
                 <button
                   type="button"
                   onClick={() => setEditingTranscript((prev) => !prev)}
-                  className="no-print inline-flex items-center gap-1 rounded-md border border-purple-200 bg-purple-50 hover:bg-purple-100 px-2.5 py-1 text-xs font-semibold text-purple-800 transition"
+                  className="no-print inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-800 transition"
                 >
                   <Edit3 className="h-3 w-3" />
                   <span>{editingTranscript ? copy.cancel : "Edit & Re-Check"}</span>
@@ -977,7 +1034,7 @@ export function ResultDashboard({
                 rows={4}
                 value={editedTranscript}
                 onChange={(e) => setEditedTranscript(e.target.value)}
-                className="w-full rounded-lg border border-purple-300 bg-white p-3 text-sm font-mono text-slate-900 focus:border-purple-600 focus:outline-none"
+                className="w-full rounded-lg border border-blue-300 bg-white p-3 text-sm font-mono text-[#082032] focus:border-blue-600 focus:outline-none"
               />
               <button
                 type="button"
@@ -986,13 +1043,13 @@ export function ResultDashboard({
                   setEditingTranscript(false);
                   onReanalyzeTranscript(editedTranscript);
                 }}
-                className="rounded-lg bg-purple-700 hover:bg-purple-800 disabled:bg-slate-300 px-4 py-1.5 text-xs font-bold text-white transition"
+                className="rounded-lg kavach-btn-voice disabled:bg-slate-300 disabled:shadow-none px-4 py-1.5 text-xs font-bold text-white transition"
               >
                 Re-Analyze Edited Transcript
               </button>
             </div>
           ) : (
-            <div className="rounded-lg bg-purple-50/40 border border-purple-200/80 p-3.5 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words font-mono">
+            <div className="rounded-lg bg-blue-50/45 border border-blue-200/80 p-3.5 text-sm text-[#082032] leading-relaxed whitespace-pre-wrap break-words font-mono">
               {highlightedTranscript.segments.map((seg, idx) =>
                 seg.indicatorIdx !== null && seg.severity ? (
                   <button
@@ -1005,7 +1062,17 @@ export function ResultDashboard({
                     {seg.text}
                   </button>
                 ) : (
-                  <span key={idx}>{seg.text}</span>
+                  <span key={idx}>
+                    {seg.text.split(/((?:^|\n)(?:Speaker \d+|Caller|Victim):)/g).map((part, pIdx) =>
+                      /^(?:\n)?(?:Speaker \d+|Caller|Victim):$/.test(part) ? (
+                        <span key={pIdx} className="font-bold text-blue-800">
+                          {part}
+                        </span>
+                      ) : (
+                        part
+                      )
+                    )}
+                  </span>
                 )
               )}
             </div>
@@ -1018,7 +1085,7 @@ export function ResultDashboard({
         <section className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Highlighter className="h-4 w-4 text-indigo-600" />
+              <Highlighter className="h-4 w-4 text-cyan-700" />
               <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
                 {copy.highlightHeading}
               </h3>
@@ -1077,7 +1144,7 @@ export function ResultDashboard({
                     onClick={() => setSeverityFilter(tab.id)}
                     className={`rounded-full px-3 py-1 font-semibold border transition ${
                       active
-                        ? "bg-slate-900 text-white border-slate-900"
+                        ? "bg-[#0b6477] text-white border-[#0b6477]"
                         : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
                     }`}
                   >
@@ -1095,7 +1162,7 @@ export function ResultDashboard({
                 id={`indicator-card-${originalIdx}`}
                 className={`rounded-xl border ${SEVERITY_ACCENT[ind.severity]} p-4 space-y-2.5 transition-all ${
                   highlightedIdx === originalIdx
-                    ? "border-indigo-500 bg-indigo-50/45 shadow-sm animate-indicator-flash"
+                    ? "border-cyan-500 bg-cyan-50/50 shadow-sm animate-indicator-flash"
                     : "border-slate-200/90 bg-white hover:border-slate-300 hover:shadow-xs"
                 }`}
               >

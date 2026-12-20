@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 import io
 import random
+import re
 import threading
 import time
 from typing import Any
@@ -21,11 +22,73 @@ from app.config import Settings
 from app.logging_config import logger
 from app.prompts import build_file_extraction_prompt, build_text_extraction_prompt
 from app.schemas import ExtractedEvidence
+from app.validators import to_gemini_audio_mime
 
 _CLIENT_CACHE: dict[tuple[str, int, str], genai.Client] = {}
 _CLIENT_LOCK = threading.Lock()
 _EXECUTOR_CACHE: dict[int, ThreadPoolExecutor] = {}
 _EXECUTOR_LOCK = threading.Lock()
+_PCM_RATE_RE = re.compile(r"rate=(\d+)", re.IGNORECASE)
+_SPEAKER_LABEL_RE = re.compile(r"^spk[:_\-\s]?(\d+)$", re.IGNORECASE)
+
+_SCAM_CUSTOM_VOCABULARY: list[str] = [
+    "UPI",
+    "UPI PIN",
+    "MPIN",
+    "OTP",
+    "CVV",
+    "KYC",
+    "PAN",
+    "Aadhaar",
+    "TRAI",
+    "CBI",
+    "RBI",
+    "ED",
+    "NCB",
+    "FedEx",
+    "digital arrest",
+    "verification account",
+    "safe account",
+    "AnyDesk",
+    "TeamViewer",
+    "QuickSupport",
+    "RustDesk",
+    "screen share",
+    "SBI",
+    "YONO",
+    "HDFC",
+    "ICICI",
+    "Axis Bank",
+    "Kotak",
+    "PhonePe",
+    "GPay",
+    "Google Pay",
+    "Paytm",
+    "FASTag",
+    "challan",
+    "NEFT",
+    "RTGS",
+    "IMPS",
+    "IFSC",
+    "GSTIN",
+    "cybercrime",
+    "1930",
+    "AutoPay",
+    "collect request",
+    "QR code",
+    "cashback",
+    "refund",
+    "Telegram",
+    "prepaid task",
+]
+
+
+class AudioStage2Error(HTTPException):
+    """Raised when Stage 2 structured analysis fails after Stage 1 produced a transcript."""
+
+    def __init__(self, *, status_code: int, detail: object, transcript: str) -> None:
+        super().__init__(status_code=status_code, detail=detail)
+        self.transcript = transcript
 
 
 def get_gemini_executor(max_workers: int = 8) -> ThreadPoolExecutor:
@@ -78,6 +141,86 @@ def _pcm_to_wav_bytes(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
     return buf.getvalue()
 
 
+def _parse_pcm_sample_rate(mime: str, default: int = 24000) -> int:
+    match = _PCM_RATE_RE.search(mime or "")
+    if match:
+        try:
+            rate = int(match.group(1))
+            if 8000 <= rate <= 48000:
+                return rate
+        except ValueError:
+            pass
+    return default
+
+
+def _normalize_speaker_label(raw_label: str | None, speaker_map: dict[str, str]) -> str | None:
+    if not raw_label or not raw_label.strip():
+        return None
+    cleaned = raw_label.strip()
+    if cleaned not in speaker_map:
+        if _SPEAKER_LABEL_RE.match(cleaned):
+            speaker_map[cleaned] = f"Speaker {len(speaker_map) + 1}"
+        else:
+            speaker_map[cleaned] = cleaned
+    return speaker_map[cleaned]
+
+
+def format_transcription_response(response: Any) -> tuple[str | None, str | None]:
+    """Safely join multi-part gemini-transcribe-1 outputs with speaker turns preserved."""
+    candidates = getattr(response, "candidates", None) or []
+    parts: list[Any] = []
+    if candidates:
+        content = getattr(candidates[0], "content", None)
+        parts = list(getattr(content, "parts", None) or [])
+    if not parts:
+        parts = list(getattr(response, "parts", None) or [])
+
+    segments: list[tuple[str | None, str]] = []
+    speaker_map: dict[str, str] = {}
+    detected_lang: str | None = None
+
+    for part in parts:
+        if getattr(part, "thought", False) is True:
+            continue
+        tr = getattr(part, "audio_transcription", None)
+        if tr is not None:
+            raw_text = getattr(tr, "text", None)
+            if not raw_text:
+                raw_text = getattr(part, "text", None)
+            text = (raw_text or "").strip()
+            if not text:
+                continue
+            lang = getattr(tr, "language_code", None)
+            if lang and not detected_lang:
+                detected_lang = str(lang)
+            raw_spk = getattr(tr, "speaker_label", None)
+            spk = _normalize_speaker_label(raw_spk, speaker_map)
+            if segments and segments[-1][0] == spk:
+                prev_spk, prev_text = segments[-1]
+                segments[-1] = (prev_spk, f"{prev_text} {text}")
+            else:
+                segments.append((spk, text))
+        else:
+            text = (getattr(part, "text", None) or "").strip()
+            if not text:
+                continue
+            if segments and segments[-1][0] is None:
+                prev_spk, prev_text = segments[-1]
+                segments[-1] = (prev_spk, f"{prev_text} {text}")
+            else:
+                segments.append((None, text))
+
+    if not segments:
+        fallback_text = (getattr(response, "text", None) or "").strip()
+        return (fallback_text or None), detected_lang
+
+    has_speakers = any(spk is not None for spk, _ in segments)
+    if has_speakers:
+        lines = [f"{spk}: {txt}" if spk else txt for spk, txt in segments]
+        return "\n".join(lines), detected_lang
+    return " ".join(txt for _, txt in segments), detected_lang
+
+
 def _synthesize_tts_sync(settings: Settings, safe_text: str, iso_lang: str) -> bytes:
     """Call Gemini TTS (v1beta required) and return WAV bytes."""
     client = get_shared_genai_client(
@@ -112,7 +255,7 @@ def _synthesize_tts_sync(settings: Settings, safe_text: str, iso_lang: str) -> b
         audio_bytes = base64.b64decode(raw_data) if isinstance(raw_data, str) else bytes(raw_data)
         mime = (getattr(inline, "mime_type", None) or "audio/wav").lower()
         if mime.startswith("audio/l16") or mime.startswith("audio/pcm"):
-            return _pcm_to_wav_bytes(audio_bytes)
+            return _pcm_to_wav_bytes(audio_bytes, sample_rate=_parse_pcm_sample_rate(mime))
         return audio_bytes
     raise ValueError("TTS response contained no inline audio data.")
 
@@ -322,6 +465,62 @@ class GeminiExtractionService:
         )
         return evidence
 
+    def _transcribe_audio_sync(
+        self, file_bytes: bytes, gemini_mime: str
+    ) -> tuple[str | None, str | None]:
+        """Run dedicated gemini-transcribe-1 STT on v1beta with diarization & scam vocabulary."""
+        client = get_shared_genai_client(
+            self.settings.GEMINI_API_KEY,
+            timeout_seconds=min(self.settings.REQUEST_TIMEOUT_SECONDS, 25),
+            api_version="v1beta",
+        )
+        config = types.GenerateContentConfig(
+            audio_transcription_config=types.AudioTranscriptionConfig(
+                mode="VERBATIM",
+                diarization=True,
+                custom_vocabulary=_SCAM_CUSTOM_VOCABULARY,
+            )
+        )
+        response = client.models.generate_content(
+            model=self.settings.GEMINI_TRANSCRIBE_MODEL,
+            contents=[types.Part.from_bytes(data=file_bytes, mime_type=gemini_mime)],
+            config=config,
+        )
+        _log_usage_metadata(response, "transcribe")
+        return format_transcription_response(response)
+
+    async def transcribe_audio_with_diarization(
+        self, file_bytes: bytes, mime_type: str, language: str = "en"
+    ) -> tuple[str | None, str | None]:
+        """Best-effort Stage 1 speech-to-text via gemini-transcribe-1; returns (None, None) on fallback."""
+        _ = language  # Omit language_codes so auto-detection & Hinglish/code-switching work across 93 languages.
+        model_name = (self.settings.GEMINI_TRANSCRIBE_MODEL or "").strip()
+        if not self.settings.GEMINI_API_KEY.strip() or not model_name:
+            return None, None
+        gemini_mime = to_gemini_audio_mime(mime_type)
+        loop = asyncio.get_running_loop()
+        executor = get_gemini_executor(self.settings.GEMINI_MAX_CONCURRENCY)
+        try:
+            return await asyncio.wait_for(
+                loop.run_in_executor(
+                    executor, self._transcribe_audio_sync, file_bytes, gemini_mime
+                ),
+                timeout=min(self.settings.REQUEST_TIMEOUT_SECONDS, 25),
+            )
+        except asyncio.TimeoutError:
+            logger.warning("Dedicated audio transcription timed out; falling back to direct audio analysis")
+            return None, None
+        except genai_errors.APIError as exc:
+            logger.warning(
+                f"Dedicated audio transcription API error (status={getattr(exc, 'code', None)}); falling back to direct audio analysis"
+            )
+            return None, None
+        except Exception as exc:
+            logger.warning(
+                f"Dedicated audio transcription failed ({type(exc).__name__}); falling back to direct audio analysis"
+            )
+            return None, None
+
     async def extract_from_file_with_thinking(
         self,
         file_bytes: bytes,
@@ -330,14 +529,40 @@ class GeminiExtractionService:
         language: str = "en",
     ) -> tuple[ExtractedEvidence, str | None]:
         """Extract structured evidence and Gemini thinking summary from image, PDF, or audio."""
+        is_audio = mime_type.startswith("audio/")
+        effective_mime = to_gemini_audio_mime(mime_type) if is_audio else mime_type
+        transcript_hint: str | None = None
+        if is_audio:
+            transcript_hint, _ = await self.transcribe_audio_with_diarization(
+                file_bytes=file_bytes,
+                mime_type=effective_mime,
+                language=language,
+            )
         prompt = build_file_extraction_prompt(
-            optional_context=optional_context, language=language
+            optional_context=optional_context,
+            language=language,
+            transcript_hint=transcript_hint or "",
         )
         contents = [
-            types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
+            types.Part.from_bytes(data=file_bytes, mime_type=effective_mime),
             prompt,
         ]
-        return await self._run_with_retry(contents)
+        try:
+            evidence, thought = await self._run_with_retry(contents)
+        except HTTPException as exc:
+            if (
+                transcript_hint
+                and exc.status_code in (status.HTTP_502_BAD_GATEWAY, status.HTTP_504_GATEWAY_TIMEOUT)
+            ):
+                raise AudioStage2Error(
+                    status_code=exc.status_code,
+                    detail=exc.detail,
+                    transcript=transcript_hint,
+                ) from exc
+            raise
+        if transcript_hint and not (evidence.transcript_excerpt or "").strip():
+            evidence.transcript_excerpt = transcript_hint
+        return evidence, thought
 
     async def extract_from_file(
         self,
@@ -509,12 +734,43 @@ class GeminiExtractionService:
         language: str = "en",
     ) -> AsyncIterator[tuple[str, Any]]:
         """Stream live Gemini thoughts and final ExtractedEvidence for uploaded files."""
+        is_audio = mime_type.startswith("audio/")
+        effective_mime = to_gemini_audio_mime(mime_type) if is_audio else mime_type
+        transcript_hint: str | None = None
+        if is_audio:
+            transcript_hint, _ = await self.transcribe_audio_with_diarization(
+                file_bytes=file_bytes,
+                mime_type=effective_mime,
+                language=language,
+            )
+            if transcript_hint:
+                yield ("transcript", transcript_hint)
         prompt = build_file_extraction_prompt(
-            optional_context=optional_context, language=language
+            optional_context=optional_context,
+            language=language,
+            transcript_hint=transcript_hint or "",
         )
         contents = [
-            types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
+            types.Part.from_bytes(data=file_bytes, mime_type=effective_mime),
             prompt,
         ]
-        async for item in self._stream_structured(contents):
-            yield item
+        try:
+            async for kind, payload in self._stream_structured(contents):
+                if kind == "done" and transcript_hint:
+                    evidence, full_thinking = payload
+                    if not (evidence.transcript_excerpt or "").strip():
+                        evidence.transcript_excerpt = transcript_hint
+                    yield ("done", (evidence, full_thinking))
+                else:
+                    yield (kind, payload)
+        except HTTPException as exc:
+            if (
+                transcript_hint
+                and exc.status_code in (status.HTTP_502_BAD_GATEWAY, status.HTTP_504_GATEWAY_TIMEOUT)
+            ):
+                raise AudioStage2Error(
+                    status_code=exc.status_code,
+                    detail=exc.detail,
+                    transcript=transcript_hint,
+                ) from exc
+            raise

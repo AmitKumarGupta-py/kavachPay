@@ -466,12 +466,13 @@ export function App() {
     await runMediaAnalysis(selectedFile, mergedContext, copy.analyzing);
   };
 
-  const runAudioAnalysis = async () => {
-    if (!audioFile) return;
+  const runAudioAnalysis = async (overrideFile?: File) => {
+    const target = overrideFile ?? audioFile;
+    if (!target) return;
     await runMediaAnalysis(
-      audioFile,
+      target,
       audioContext || "Voice call recording / voicemail for vishing check",
-      copy.analyzing
+      "Transcribing call audio & checking scam patterns..."
     );
   };
 
@@ -537,11 +538,11 @@ export function App() {
   const thinkingText = result?.agent_thinking ?? (liveThinking || null);
 
   return (
-    <div className={`min-h-screen flex flex-col bg-gradient-to-b from-slate-100/80 via-slate-50 to-slate-50 ${elderMode ? "elder-mode" : ""}`}>
+    <div className={`min-h-screen flex flex-col kavach-canvas ${elderMode ? "elder-mode" : ""}`}>
       {globalDragActive && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-indigo-950/60 backdrop-blur-xs">
-          <div className="rounded-2xl border-2 border-dashed border-emerald-400 bg-white px-8 py-6 text-center shadow-2xl">
-            <p className="text-base font-bold text-slate-900">Drop screenshot, PDF, or call audio anywhere</p>
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#061826]/65 backdrop-blur-xs">
+          <div className="rounded-2xl border-2 border-dashed border-teal-400 bg-white px-8 py-6 text-center shadow-2xl">
+            <p className="text-base font-bold text-[#082032]">Drop screenshot, PDF, or call audio anywhere</p>
             <p className="text-xs text-slate-500 mt-1">Never auto-runs until you click Analyze Risk</p>
           </div>
         </div>
@@ -592,12 +593,13 @@ export function App() {
           maxUploadBytes={backendLimits.maxUploadBytes}
           onLanguageChange={setLanguage}
           onOpenCameraQr={() => setCameraQrOpen(true)}
-          onSubmitText={() => {
+          onSubmitText={(overrideText) => {
+            const payloadText = overrideText ?? textContent;
             const matchedSample = SAMPLE_SCENARIOS.find(
               (s) => s.id === activeSampleId
             );
             void runTextAnalysis(
-              textContent,
+              payloadText,
               verificationRequested,
               matchedSample
                 ? copy.sampleLabels[matchedSample.id]?.label ?? matchedSample.label
@@ -605,7 +607,7 @@ export function App() {
             );
           }}
           onSubmitFile={(qrPayloads) => void runFileAnalysis(qrPayloads)}
-          onSubmitAudio={() => void runAudioAnalysis()}
+          onSubmitAudio={(overrideFile) => void runAudioAnalysis(overrideFile)}
           onCancel={handleCancel}
           onRetry={handleRetry}
         />
@@ -614,7 +616,7 @@ export function App() {
         {(history.length > 0 || privacyMode) && (
           <section
             aria-label="Recent scans in this session"
-            className="bg-white rounded-xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5"
+            className="kavach-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
@@ -672,7 +674,7 @@ export function App() {
         {loading && (
           <section
             aria-label="Analysis progress"
-            className="bg-white rounded-xl border border-indigo-200 px-4 sm:px-5 py-4 shadow-sm space-y-3 animate-fade-slide-up"
+            className="kavach-card rounded-2xl border-cyan-300/80 px-4 sm:px-5 py-4 space-y-3 animate-fade-slide-up"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <ol className="flex flex-wrap items-center gap-2 sm:gap-4 text-xs font-semibold">
@@ -686,7 +688,7 @@ export function App() {
                         isDone
                           ? "text-emerald-700"
                           : isCurrent
-                          ? "text-indigo-900"
+                          ? "text-cyan-900"
                           : "text-slate-400"
                       }`}
                     >
@@ -695,7 +697,7 @@ export function App() {
                           isDone
                             ? "bg-emerald-600 text-white"
                             : isCurrent
-                            ? "bg-indigo-600 text-white animate-pulse"
+                            ? "bg-cyan-700 text-white animate-pulse"
                             : "bg-slate-200 text-slate-500"
                         }`}
                       >
@@ -711,7 +713,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setThinkingOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-full bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2.5 py-1 text-[11px] font-semibold text-indigo-800 transition"
+                  className="inline-flex items-center gap-1 rounded-full bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 px-2.5 py-1 text-[11px] font-semibold text-cyan-900 transition"
                 >
                   <Brain className="h-3 w-3" />
                   <span>{thinkingOpen ? copy.hideThinking : copy.watchLiveThinking}</span>
@@ -725,7 +727,7 @@ export function App() {
 
             <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-emerald-500 transition-all duration-300"
+                className="h-full rounded-full bg-gradient-to-r from-[#084d62] via-[#0e7490] to-emerald-500 transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -767,16 +769,16 @@ export function App() {
         </div>
       </main>
 
-      <footer className="mt-8 border-t border-slate-200/80 bg-white/80 backdrop-blur-xs">
+      <footer className="mt-8 border-t border-[#d5e2eb] bg-white/85 backdrop-blur-xs">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-slate-500">
-          <p className="font-medium text-slate-600">
+          <p className="font-medium text-[#082032]/75">
             {copy.footerTagline}
           </p>
           <div className="flex flex-wrap items-center gap-3 font-semibold">
             <button
               type="button"
               onClick={() => setRecoveryOpen(true)}
-              className="text-indigo-700 hover:text-indigo-900 transition"
+              className="text-cyan-800 hover:text-cyan-950 transition"
             >
               {RECOVERY_COPY[language].modalTitle}
             </button>

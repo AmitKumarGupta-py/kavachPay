@@ -48,7 +48,7 @@ Unsupported or omitted values safely normalize to `"en"`.
 | :--- | :--- | :--- |
 | Images | PNG, JPEG, WEBP | `image/png`, `image/jpeg`, `image/webp` |
 | Documents | PDF | `application/pdf` |
-| Call Audio / Voice | MP3, WAV, WEBM, OGG, OPUS, AMR, M4A/MP4 | `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/webm`, `video/webm`, `audio/ogg`, `audio/opus`, `audio/x-opus+ogg`, `audio/amr`, `audio/amr-wb`, `audio/3gpp`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `video/mp4` |
+| Call Audio / Voice | MP3, WAV, WEBM, OGG, OPUS, M4A/MP4 (`.amr` returns `415` with conversion guidance) | `audio/mpeg`, `audio/mp3`, `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/webm`, `video/webm`, `audio/ogg`, `audio/opus`, `audio/x-opus+ogg`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `video/mp4` (`audio/mp4` normalized to `audio/m4a` for Gemini) |
 
 `application/octet-stream` is accepted **only** when leading magic bytes match one of the supported formats above.
 
@@ -63,7 +63,8 @@ curl https://aikavachpay.cloud.run/health
 ```json
 {
   "status": "ok",
-  "model": "gemini-4-hydrogen",
+  "model": "gemini-helium",
+  "transcribe_model": "gemini-transcribe-1",
   "api_key_configured": true,
   "tts_available": true,
   "max_text_chars": 12000,
