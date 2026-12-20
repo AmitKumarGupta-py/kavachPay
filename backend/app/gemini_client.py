@@ -450,18 +450,20 @@ class GeminiExtractionService:
         )
 
     async def extract_from_text_with_thinking(
-        self, normalized_text: str, language: str = "en"
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
     ) -> tuple[ExtractedEvidence, str | None]:
         """Extract structured evidence and Gemini thinking summary from text."""
-        prompt = build_text_extraction_prompt(normalized_text, language=language)
+        prompt = build_text_extraction_prompt(
+            normalized_text, language=language, simple_mode=simple_mode
+        )
         return await self._run_with_retry(prompt)
 
     async def extract_from_text(
-        self, normalized_text: str, language: str = "en"
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
     ) -> ExtractedEvidence:
         """Extract structured fraud-triage evidence from normalized text."""
         evidence, _ = await self.extract_from_text_with_thinking(
-            normalized_text, language=language
+            normalized_text, language=language, simple_mode=simple_mode
         )
         return evidence
 
@@ -527,6 +529,7 @@ class GeminiExtractionService:
         mime_type: str,
         optional_context: str = "",
         language: str = "en",
+        simple_mode: bool = False,
     ) -> tuple[ExtractedEvidence, str | None]:
         """Extract structured evidence and Gemini thinking summary from image, PDF, or audio."""
         is_audio = mime_type.startswith("audio/")
@@ -542,6 +545,7 @@ class GeminiExtractionService:
             optional_context=optional_context,
             language=language,
             transcript_hint=transcript_hint or "",
+            simple_mode=simple_mode,
         )
         contents = [
             types.Part.from_bytes(data=file_bytes, mime_type=effective_mime),
@@ -570,6 +574,7 @@ class GeminiExtractionService:
         mime_type: str,
         optional_context: str = "",
         language: str = "en",
+        simple_mode: bool = False,
     ) -> ExtractedEvidence:
         """Extract structured fraud-triage evidence from image, PDF, or audio bytes."""
         evidence, _ = await self.extract_from_file_with_thinking(
@@ -577,6 +582,7 @@ class GeminiExtractionService:
             mime_type=mime_type,
             optional_context=optional_context,
             language=language,
+            simple_mode=simple_mode,
         )
         return evidence
 
@@ -719,10 +725,12 @@ class GeminiExtractionService:
             _ = worker_future
 
     async def stream_from_text(
-        self, normalized_text: str, language: str = "en"
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
     ) -> AsyncIterator[tuple[str, Any]]:
         """Stream live Gemini thoughts and final ExtractedEvidence for text input."""
-        prompt = build_text_extraction_prompt(normalized_text, language=language)
+        prompt = build_text_extraction_prompt(
+            normalized_text, language=language, simple_mode=simple_mode
+        )
         async for item in self._stream_structured(prompt):
             yield item
 
@@ -732,6 +740,7 @@ class GeminiExtractionService:
         mime_type: str,
         optional_context: str = "",
         language: str = "en",
+        simple_mode: bool = False,
     ) -> AsyncIterator[tuple[str, Any]]:
         """Stream live Gemini thoughts and final ExtractedEvidence for uploaded files."""
         is_audio = mime_type.startswith("audio/")
@@ -749,6 +758,7 @@ class GeminiExtractionService:
             optional_context=optional_context,
             language=language,
             transcript_hint=transcript_hint or "",
+            simple_mode=simple_mode,
         )
         contents = [
             types.Part.from_bytes(data=file_bytes, mime_type=effective_mime),

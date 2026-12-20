@@ -309,7 +309,7 @@ async def analyze_text(
 
     try:
         evidence, agent_thinking = await gemini_service.extract_from_text_with_thinking(
-            normalized_text, language=lang
+            normalized_text, language=lang, simple_mode=payload.simple_mode
         )
     except HTTPException as exc:
         if exc.status_code in (status.HTTP_502_BAD_GATEWAY, status.HTTP_504_GATEWAY_TIMEOUT):
@@ -345,6 +345,7 @@ async def analyze_file(
     verification_requested: bool = Form(False),
     context: str = Form(""),
     language: str = Form("en"),
+    simple_mode: bool = Form(False),
     settings: Settings = Depends(get_settings),
     gemini_service: GeminiExtractionService = Depends(get_gemini_service),
 ) -> AnalysisResponse:
@@ -385,6 +386,7 @@ async def analyze_file(
             mime_type=detected_mime,
             optional_context=normalized_context,
             language=lang,
+            simple_mode=simple_mode,
         )
     except AudioStage2Error as exc:
         logger.warning(
@@ -584,7 +586,9 @@ async def analyze_text_stream(
     return StreamingResponse(
         _stream_triage_events(
             request=request,
-            stream_iter=gemini_service.stream_from_text(normalized_text, language=lang),
+            stream_iter=gemini_service.stream_from_text(
+                normalized_text, language=lang, simple_mode=payload.simple_mode
+            ),
             input_description=f"Text input ({len(normalized_text)} chars)",
             raw_text_builder=normalized_text,
             verification_requested=payload.verification_requested,
@@ -607,6 +611,7 @@ async def analyze_file_stream(
     verification_requested: bool = Form(False),
     context: str = Form(""),
     language: str = Form("en"),
+    simple_mode: bool = Form(False),
     settings: Settings = Depends(get_settings),
     gemini_service: GeminiExtractionService = Depends(get_gemini_service),
 ) -> StreamingResponse:
@@ -655,6 +660,7 @@ async def analyze_file_stream(
                 mime_type=detected_mime,
                 optional_context=normalized_context,
                 language=lang,
+                simple_mode=simple_mode,
             ),
             input_description=f"Uploaded file '{filename}' ({detected_mime}, {len(file_bytes)} bytes)",
             raw_text_builder=lambda ev: "\n".join(

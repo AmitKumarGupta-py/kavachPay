@@ -52,6 +52,7 @@ class TextAnalysisRequest(BaseModel):
     content: str
     verification_requested: bool = False
     language: str = "en"
+    simple_mode: bool = False
 
 
 class TtsRequest(BaseModel):

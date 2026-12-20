@@ -107,7 +107,8 @@ export async function analyzeText(
   content: string,
   verificationRequested: boolean,
   signal?: AbortSignal,
-  language: string = "en"
+  language: string = "en",
+  simpleMode: boolean = false
 ): Promise<AnalysisResponse> {
   const response = await fetch("/api/v1/analyze/text", {
     method: "POST",
@@ -118,6 +119,7 @@ export async function analyzeText(
       content,
       verification_requested: verificationRequested,
       language,
+      simple_mode: simpleMode,
     }),
     signal,
   });
@@ -132,7 +134,8 @@ export async function analyzeTextStream(
   content: string,
   verificationRequested: boolean,
   callbacks: StreamCallbacks,
-  language: string = "en"
+  language: string = "en",
+  simpleMode: boolean = false
 ): Promise<AnalysisResponse> {
   const response = await fetch("/api/v1/analyze/text/stream", {
     method: "POST",
@@ -143,6 +146,7 @@ export async function analyzeTextStream(
       content,
       verification_requested: verificationRequested,
       language,
+      simple_mode: simpleMode,
     }),
     signal: callbacks.signal,
   });
@@ -154,13 +158,15 @@ export async function analyzeFile(
   verificationRequested: boolean,
   context: string = "",
   signal?: AbortSignal,
-  language: string = "en"
+  language: string = "en",
+  simpleMode: boolean = false
 ): Promise<AnalysisResponse> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("verification_requested", String(verificationRequested));
   formData.append("context", context);
   formData.append("language", language);
+  formData.append("simple_mode", String(simpleMode));
 
   const response = await fetch("/api/v1/analyze/file", {
     method: "POST",
@@ -179,13 +185,15 @@ export async function analyzeFileStream(
   verificationRequested: boolean,
   context: string,
   callbacks: StreamCallbacks,
-  language: string = "en"
+  language: string = "en",
+  simpleMode: boolean = false
 ): Promise<AnalysisResponse> {
   const formData = new FormData();
   formData.append("file", file);
   formData.append("verification_requested", String(verificationRequested));
   formData.append("context", context);
   formData.append("language", language);
+  formData.append("simple_mode", String(simpleMode));
 
   const response = await fetch("/api/v1/analyze/file/stream", {
     method: "POST",

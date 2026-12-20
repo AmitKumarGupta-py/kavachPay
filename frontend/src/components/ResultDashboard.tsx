@@ -28,6 +28,12 @@ import {
   Printer,
   Edit3,
   Sparkles,
+  Ban,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
+  QrCode,
+  PhoneOff,
 } from "lucide-react";
 import { synthesizeSpeechTts } from "../api";
 import type {
@@ -39,6 +45,11 @@ import type {
 import { RECOVERY_COPY } from "../data/recoveryGuide";
 import { UI_COPY, getLanguageMeta, type AppLanguage } from "../i18n";
 import { downloadAlertPosterPng } from "../utils/alertPoster";
+import {
+  buildTelHref,
+  buildWhatsAppAlertHref,
+  type TrustedFamilyContact,
+} from "../utils/trustedContact";
 import { extractUpiLinks } from "../utils/upiParser";
 import {
   defangUrlsInText,
@@ -52,6 +63,7 @@ interface ResultDashboardProps {
   analyzedText?: string | null;
   autoSpeak?: boolean;
   elderMode?: boolean;
+  trustedContact?: TrustedFamilyContact | null;
   language?: AppLanguage;
   onOpenRecoveryGuide?: () => void;
   onReanalyzeTranscript?: (editedText: string) => void;
@@ -215,6 +227,7 @@ export function ResultDashboard({
   analyzedText = null,
   autoSpeak = false,
   elderMode = false,
+  trustedContact = null,
   language = "en",
   onOpenRecoveryGuide,
   onReanalyzeTranscript,
@@ -244,6 +257,7 @@ export function ResultDashboard({
   const [copiedChip, setCopiedChip] = useState<string | null>(null);
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [editedTranscript, setEditedTranscript] = useState(result.transcript_excerpt ?? "");
+  const [showTechDetails, setShowTechDetails] = useState(false);
 
   const ttsSupported =
     typeof window !== "undefined" && "speechSynthesis" in window;
@@ -334,7 +348,7 @@ export function ResultDashboard({
     const script = `${headlineText}. ${result.summary} ${topReasons} ${actionCalloutText}`;
     const utterance = new SpeechSynthesisUtterance(script);
     utterance.lang = langMeta.bcp47;
-    utterance.rate = 0.96;
+    utterance.rate = elderMode ? 0.85 : 0.96;
     const pickAndSpeak = () => {
       const voices = window.speechSynthesis.getVoices();
       const exactMatch =
@@ -391,6 +405,7 @@ export function ResultDashboard({
     setAiVoiceError(null);
     setEditingTranscript(false);
     setEditedTranscript(result.transcript_excerpt ?? "");
+    setShowTechDetails(false);
     stopSpeaking();
     if (autoSpeak && ttsSupported) {
       speakVerdict();
@@ -627,8 +642,199 @@ export function ResultDashboard({
     URL.revokeObjectURL(url);
   };
 
+  const trustedTelHref = trustedContact ? buildTelHref(trustedContact.phone) : null;
+  const familyShareSummary = `KavachPay AI Alert: ${headlineText}. ${result.summary} ${actionCalloutText} Helpline: 1930`;
+  const trustedWaHref = trustedContact
+    ? buildWhatsAppAlertHref(trustedContact.phone, familyShareSummary)
+    : null;
+
+  if (elderMode && !showTechDetails) {
+    return (
+      <div className="space-y-4 animate-fade-slide-up">
+        <section
+          role="status"
+          aria-live="polite"
+          className={`rounded-2xl overflow-hidden ${theme.outer}`}
+        >
+          <div className={`px-5 py-4 flex items-center gap-3 ${theme.topBar}`}>
+            <CategoryIcon className="h-8 w-8 shrink-0" />
+            <h2 className="text-lg sm:text-xl font-extrabold tracking-tight uppercase">
+              {headlineText}
+            </h2>
+          </div>
+
+          <div className="p-5 sm:p-6 space-y-5">
+            {aiVoiceError && (
+              <div className="rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950">
+                {aiVoiceError}
+              </div>
+            )}
+
+            <div className={`rounded-xl border-2 px-4 py-4 ${theme.actionCallout}`}>
+              <p className="text-base sm:text-lg font-extrabold leading-snug">
+                {actionCalloutText}
+              </p>
+              <p className="mt-2 text-sm sm:text-base font-medium leading-relaxed text-[#082032]">
+                {result.summary}
+              </p>
+            </div>
+
+            {upiLinksFound.length > 0 && (
+              <div className="rounded-xl border-2 border-rose-400 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-950">
+                Warning: This contains a payment link or AutoPay request. Scanning or entering your PIN will TAKE money OUT of your account.
+              </div>
+            )}
+
+            {/* 3-Icon "Do NOT Do This" Strip */}
+            {result.risk_category !== "SAFE_LOOKING" && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-white px-3.5 py-3">
+                  <KeyRound className="h-6 w-6 text-rose-700 shrink-0" />
+                  <span className="text-sm font-bold text-rose-950">Never share OTP or PIN</span>
+                </div>
+                <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-white px-3.5 py-3">
+                  <QrCode className="h-6 w-6 text-rose-700 shrink-0" />
+                  <span className="text-sm font-bold text-rose-950">Never scan QR to receive</span>
+                </div>
+                <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-white px-3.5 py-3">
+                  <PhoneOff className="h-6 w-6 text-rose-700 shrink-0" />
+                  <span className="text-sm font-bold text-rose-950">Hang up on scare calls</span>
+                </div>
+              </div>
+            )}
+
+            {/* Giant Accessible Action Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {result.risk_category === "HIGH_RISK" && (
+                <a
+                  href="tel:1930"
+                  className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition"
+                >
+                  <PhoneCall className="h-5 w-5 shrink-0" />
+                  <span>{copy.call1930}</span>
+                </a>
+              )}
+
+              {ttsSupported && (
+                <button
+                  type="button"
+                  onClick={isSpeaking ? stopSpeaking : speakVerdict}
+                  className="inline-flex items-center justify-center gap-2.5 rounded-xl kavach-btn-voice px-5 py-3.5 text-base font-bold text-white transition"
+                >
+                  {isSpeaking ? (
+                    <>
+                      <VolumeX className="h-5 w-5 shrink-0" />
+                      <span>Stop Voice</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-5 w-5 shrink-0" />
+                      <span>Listen to Answer (Slow)</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={aiVoiceLoading}
+                onClick={() => void playAiVoiceTts()}
+                className="inline-flex items-center justify-center gap-2.5 rounded-xl border-2 border-cyan-700 bg-white hover:bg-cyan-50 disabled:opacity-50 px-5 py-3.5 text-base font-bold text-[#084d62] transition"
+              >
+                <Sparkles className="h-5 w-5 shrink-0" />
+                <span>{aiVoiceLoading ? "Loading AI Voice…" : "Natural AI Voice"}</span>
+              </button>
+
+              {trustedContact && trustedTelHref && (
+                <a
+                  href={trustedTelHref}
+                  className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 px-5 py-3.5 text-base font-bold text-white shadow-md transition"
+                >
+                  <PhoneCall className="h-5 w-5 shrink-0" />
+                  <span>Call {trustedContact.name}</span>
+                </a>
+              )}
+
+              {trustedContact && trustedWaHref ? (
+                <a
+                  href={trustedWaHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2.5 rounded-xl border-2 border-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-5 py-3.5 text-base font-bold text-emerald-950 transition"
+                >
+                  <Share2 className="h-5 w-5 shrink-0" />
+                  <span>Warn {trustedContact.name} on WhatsApp</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={nativeShareSupported ? handleNativeShareAlert : handleCopyShareAlert}
+                  className="inline-flex items-center justify-center gap-2.5 rounded-xl border-2 border-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-5 py-3.5 text-base font-bold text-emerald-950 transition"
+                >
+                  {sharedCopied ? (
+                    <>
+                      <Check className="h-5 w-5 shrink-0" />
+                      <span>{copy.alertCopied}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="h-5 w-5 shrink-0" />
+                      <span>Warn Family</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {/* Simple Numbered Steps */}
+            {result.recommended_actions.length > 0 && (
+              <div className="space-y-2.5 pt-2">
+                <h3 className="text-base font-extrabold text-[#082032] flex items-center gap-2">
+                  <Ban className="h-5 w-5 text-cyan-800 shrink-0" />
+                  <span>What To Do Next</span>
+                </h3>
+                <ol className="space-y-2.5">
+                  {result.recommended_actions.slice(0, 5).map((step, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-start gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm sm:text-base font-medium text-[#082032]"
+                    >
+                      <span className="h-7 w-7 rounded-full bg-[#0b6477] text-white text-sm font-bold flex items-center justify-center shrink-0">
+                        {idx + 1}
+                      </span>
+                      <span className="leading-snug">{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowTechDetails(true)}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-4 py-3 text-sm font-bold text-slate-800 transition"
+            >
+              <ChevronDown className="h-4 w-4" />
+              <span>Show technical details (for bank / police / cybercrime report)</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5 animate-fade-slide-up">
+      {elderMode && showTechDetails && (
+        <button
+          type="button"
+          onClick={() => setShowTechDetails(false)}
+          className="no-print w-full inline-flex items-center justify-center gap-2 rounded-xl border-2 border-[#0b6477] bg-cyan-50 hover:bg-cyan-100 px-4 py-2.5 text-sm font-bold text-[#084d62] transition"
+        >
+          <ChevronUp className="h-4 w-4" />
+          <span>Back to Simple View</span>
+        </button>
+      )}
       {/* One-Pass Verdict Hero Card */}
       <section
         role="status"

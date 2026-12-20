@@ -65,6 +65,19 @@ def build_language_instruction(language: str | None) -> str:
     )
 
 
+def build_simple_mode_instruction(enabled: bool = False) -> str:
+    """Return an instruction directing Gemini to write calm, jargon-free explanations for elders/families."""
+    if not enabled:
+        return ""
+    return (
+        "\nSIMPLE / ELDER-FRIENDLY EXPLANATION MODE:\n"
+        "- Write `input_summary` in 1 to 2 very short, calm, everyday sentences that a senior citizen or first-time smartphone user can understand immediately.\n"
+        "- Avoid ALL technical jargon (never say 'vishing', 'phishing', 'typosquat', 'heuristics', 'defanged URL', 'BEC', 'DLT', 'grounding', or 'verification mismatch').\n"
+        "- Clearly state in plain words what the message/caller is trying to do and whether it sounds risky.\n"
+        "- Keep `uncertainties` short, calm, and jargon-free (max 2 bullets).\n"
+    )
+
+
 _DISCLAIMERS: dict[str, str] = {
     "hinglish": (
         "KavachPay AI sirf shuruati scam check (triage) help tool hai — ye koi legal faisla ya pakka probability nahi hai. "

@@ -196,7 +196,7 @@ export function HeaderBanner({
               </button>
             )}
 
-            {onOpenQuickWizard && (
+            {onOpenQuickWizard && !elderMode && (
               <button
                 type="button"
                 onClick={onOpenQuickWizard}
@@ -228,10 +228,17 @@ export function HeaderBanner({
           </div>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-lg bg-[#04121d]/55 border border-teal-200/15 px-3 py-1.5 text-xs font-medium text-amber-100/95">
-          <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-          <span>{copy.safetyBanner}</span>
-        </div>
+        {elderMode ? (
+          <div className="inline-flex items-center gap-2 rounded-lg bg-teal-500/20 border border-teal-300/40 px-3.5 py-2 text-xs sm:text-sm font-semibold text-teal-50">
+            <ShieldCheck className="h-4 w-4 text-teal-300 shrink-0" />
+            <span>Simple Mode is ON — bigger text, easy words, fewer buttons. Never share OTP or UPI PIN.</span>
+          </div>
+        ) : (
+          <div className="inline-flex items-center gap-2 rounded-lg bg-[#04121d]/55 border border-teal-200/15 px-3 py-1.5 text-xs font-medium text-amber-100/95">
+            <AlertTriangle className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+            <span>{copy.safetyBanner}</span>
+          </div>
+        )}
       </div>
     </header>
   );

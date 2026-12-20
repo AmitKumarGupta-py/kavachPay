@@ -25,12 +25,12 @@ class FakeGeminiService:
         self._thinking = thinking
 
     async def extract_from_text_with_thinking(
-        self, normalized_text: str, language: str = "en"
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
     ) -> tuple[ExtractedEvidence, str | None]:
         return self._evidence, self._thinking
 
     async def extract_from_text(
-        self, normalized_text: str, language: str = "en"
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
     ) -> ExtractedEvidence:
         return self._evidence
 
@@ -40,6 +40,7 @@ class FakeGeminiService:
         mime_type: str,
         optional_context: str = "",
         language: str = "en",
+        simple_mode: bool = False,
     ) -> tuple[ExtractedEvidence, str | None]:
         return self._evidence, self._thinking
 
@@ -49,10 +50,13 @@ class FakeGeminiService:
         mime_type: str,
         optional_context: str = "",
         language: str = "en",
+        simple_mode: bool = False,
     ) -> ExtractedEvidence:
         return self._evidence
 
-    async def stream_from_text(self, normalized_text: str, language: str = "en"):
+    async def stream_from_text(
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
+    ):
         if self._thinking:
             for part in self._thinking.split(" | "):
                 yield ("thinking", part)
@@ -64,6 +68,7 @@ class FakeGeminiService:
         mime_type: str,
         optional_context: str = "",
         language: str = "en",
+        simple_mode: bool = False,
     ):
         if self._thinking:
             yield ("thinking", self._thinking)
@@ -74,14 +79,16 @@ class FailingGeminiService:
     """Stub simulating upstream Gemini 502 error."""
 
     async def extract_from_text_with_thinking(
-        self, normalized_text: str, language: str = "en"
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
     ):
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Gemini API rate limit or quota exceeded (HTTP 429).",
         )
 
-    async def stream_from_text(self, normalized_text: str, language: str = "en"):
+    async def stream_from_text(
+        self, normalized_text: str, language: str = "en", simple_mode: bool = False
+    ):
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Gemini API rate limit or quota exceeded (HTTP 429).",
@@ -792,3 +799,57 @@ def test_hinglish_and_detected_language_in_response(client: TestClient) -> None:
     assert body["language"] == "hinglish"
     assert body["detected_language"] == "hi"
     assert "Zyada Khatra" in body["heuristic_level_label"]
+
+
+def test_simple_mode_prompt_and_api_forwarding(client: TestClient) -> None:
+    from app.prompts import build_file_extraction_prompt, build_text_extraction_prompt
+
+    txt_prompt = build_text_extraction_prompt("Share OTP now", language="hi", simple_mode=True)
+    assert "SIMPLE / ELDER-FRIENDLY EXPLANATION MODE" in txt_prompt
+    assert "Avoid ALL technical jargon" in txt_prompt
+
+    file_prompt = build_file_extraction_prompt(language="en", simple_mode=True)
+    assert "SIMPLE / ELDER-FRIENDLY EXPLANATION MODE" in file_prompt
+
+    normal_prompt = build_text_extraction_prompt("Share OTP now", language="en", simple_mode=False)
+    assert "SIMPLE / ELDER-FRIENDLY EXPLANATION MODE" not in normal_prompt
+
+    seen: list[bool] = []
+
+    class CapturingGeminiService(FakeGeminiService):
+        async def extract_from_text_with_thinking(
+            self, normalized_text: str, language: str = "en", simple_mode: bool = False
+        ):
+            seen.append(simple_mode)
+            return self._evidence, self._thinking
+
+        async def extract_from_file_with_thinking(
+            self,
+            file_bytes: bytes,
+            mime_type: str,
+            optional_context: str = "",
+            language: str = "en",
+            simple_mode: bool = False,
+        ):
+            seen.append(simple_mode)
+            return self._evidence, self._thinking
+
+    app.dependency_overrides[get_gemini_service] = lambda: CapturingGeminiService(
+        ExtractedEvidence(input_summary="Someone asked for your secret OTP code.")
+    )
+    with patch(
+        "app.main.verify_with_grounding",
+        new=AsyncMock(return_value=VerificationResult(performed=False, status="not_requested")),
+    ):
+        r1 = client.post(
+            "/api/v1/analyze/text",
+            json={"content": "Share OTP now", "simple_mode": True},
+        )
+        r2 = client.post(
+            "/api/v1/analyze/file",
+            files={"file": ("scam.png", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "image/png")},
+            data={"simple_mode": "true"},
+        )
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert seen == [True, True]

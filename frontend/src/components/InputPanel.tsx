@@ -138,6 +138,7 @@ interface InputPanelProps {
   onAutoSpeakChange: (checked: boolean) => void;
   loading: boolean;
   error: string | null;
+  elderMode?: boolean;
   modalOpen?: boolean;
   maxTextChars?: number;
   maxUploadBytes?: number;
@@ -229,6 +230,7 @@ export function InputPanel({
   onAutoSpeakChange,
   loading,
   error,
+  elderMode = false,
   modalOpen = false,
   maxTextChars = DEFAULT_MAX_TEXT_CHARS,
   maxUploadBytes = DEFAULT_MAX_UPLOAD_BYTES,
@@ -1056,6 +1058,11 @@ export function InputPanel({
         {/* TAB 1: TEXT / URL / UPI */}
         {activeTab === "text" && (
           <div className="space-y-2.5">
+            {elderMode && (
+              <p className="rounded-xl bg-cyan-50 border border-cyan-200 px-3.5 py-2.5 text-sm font-medium text-[#082032]">
+                Paste or type any suspicious SMS or WhatsApp message below, then tap <strong>Check if This Is Safe</strong>.
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="triage-text"
@@ -1162,7 +1169,7 @@ export function InputPanel({
               </p>
             )}
 
-            {hasPreScanSignals && (
+            {hasPreScanSignals && !elderMode && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/90 px-3 py-2 text-[11px] animate-fade-slide-up">
                 <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-slate-600 mr-1">
                   <Radar className="h-3.5 w-3.5 text-cyan-700" />
@@ -1204,12 +1211,14 @@ export function InputPanel({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-              <span>{copy.ctrlEnterHint}</span>
-              <span className="font-mono">
-                {textContent.length.toLocaleString()} / {maxTextChars.toLocaleString()}
-              </span>
-            </div>
+            {!elderMode && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>{copy.ctrlEnterHint}</span>
+                <span className="font-mono">
+                  {textContent.length.toLocaleString()} / {maxTextChars.toLocaleString()}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1354,42 +1363,44 @@ export function InputPanel({
               </div>
             )}
 
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label
-                  htmlFor="file-context"
-                  className="block text-xs font-medium text-slate-600"
-                >
-                  {copy.fileContextLabel}
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {copy.contextChips.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => onFileContextChange(chip)}
-                      className="rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition"
-                    >
-                      + {chip}
-                    </button>
-                  ))}
+            {!elderMode && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="file-context"
+                    className="block text-xs font-medium text-slate-600"
+                  >
+                    {copy.fileContextLabel}
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {copy.contextChips.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => onFileContextChange(chip)}
+                        className="rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 transition"
+                      >
+                        + {chip}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+                <input
+                  id="file-context"
+                  type="text"
+                  maxLength={500}
+                  value={fileContext}
+                  onChange={(e) => onFileContextChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                    }
+                  }}
+                  placeholder={copy.fileContextPlaceholder}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0b6477] focus:outline-none focus:ring-2 focus:ring-cyan-700/15 transition"
+                />
               </div>
-              <input
-                id="file-context"
-                type="text"
-                maxLength={500}
-                value={fileContext}
-                onChange={(e) => onFileContextChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                  }
-                }}
-                placeholder={copy.fileContextPlaceholder}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0b6477] focus:outline-none focus:ring-2 focus:ring-cyan-700/15 transition"
-              />
-            </div>
+            )}
           </div>
         )}
 
@@ -1571,7 +1582,7 @@ export function InputPanel({
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15 transition"
                 />
 
-                {hasPreScanSignals && (
+                {hasPreScanSignals && !elderMode && (
                   <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 border border-slate-200/90 px-3 py-2 text-[11px] animate-fade-slide-up">
                     <span className="inline-flex items-center gap-1 font-bold uppercase tracking-wider text-slate-600 mr-1">
                       <Radar className="h-3.5 w-3.5 text-blue-600" />
@@ -1627,32 +1638,34 @@ export function InputPanel({
                     </div>
 
                     <div className="space-y-2">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                        <button
-                          type="button"
-                          disabled={isRecordingAudio}
-                          onClick={() => setSpeakerphonePreset(true)}
-                          className={`rounded-md border px-2 py-0.5 font-semibold transition ${
-                            speakerphonePreset
-                              ? "border-blue-600 bg-blue-700 text-white"
-                              : "border-blue-200 bg-white text-blue-800"
-                          }`}
-                        >
-                          Speakerphone Call
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isRecordingAudio}
-                          onClick={() => setSpeakerphonePreset(false)}
-                          className={`rounded-md border px-2 py-0.5 font-semibold transition ${
-                            !speakerphonePreset
-                              ? "border-blue-600 bg-blue-700 text-white"
-                              : "border-blue-200 bg-white text-blue-800"
-                          }`}
-                        >
-                          Speaking Myself
-                        </button>
-                      </div>
+                      {!elderMode && (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <button
+                            type="button"
+                            disabled={isRecordingAudio}
+                            onClick={() => setSpeakerphonePreset(true)}
+                            className={`rounded-md border px-2 py-0.5 font-semibold transition ${
+                              speakerphonePreset
+                                ? "border-blue-600 bg-blue-700 text-white"
+                                : "border-blue-200 bg-white text-blue-800"
+                            }`}
+                          >
+                            Speakerphone Call
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isRecordingAudio}
+                            onClick={() => setSpeakerphonePreset(false)}
+                            className={`rounded-md border px-2 py-0.5 font-semibold transition ${
+                              !speakerphonePreset
+                                ? "border-blue-600 bg-blue-700 text-white"
+                                : "border-blue-200 bg-white text-blue-800"
+                            }`}
+                          >
+                            Speaking Myself
+                          </button>
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-2">
                         {isRecordingAudio ? (
@@ -1787,42 +1800,44 @@ export function InputPanel({
                   </div>
                 )}
 
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="audio-context"
-                      className="block text-xs font-medium text-slate-600"
-                    >
-                      {copy.audioContextLabel}
-                    </label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {copy.vishingChips.map((chip) => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => onAudioContextChange(chip)}
-                          className="rounded-full border border-blue-200 bg-blue-50/70 hover:bg-blue-100 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 transition"
-                        >
-                          + {chip}
-                        </button>
-                      ))}
+                {!elderMode && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label
+                        htmlFor="audio-context"
+                        className="block text-xs font-medium text-slate-600"
+                      >
+                        {copy.audioContextLabel}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {copy.vishingChips.map((chip) => (
+                          <button
+                            key={chip}
+                            type="button"
+                            onClick={() => onAudioContextChange(chip)}
+                            className="rounded-full border border-blue-200 bg-blue-50/70 hover:bg-blue-100 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 transition"
+                          >
+                            + {chip}
+                          </button>
+                        ))}
+                      </div>
                     </div>
+                    <input
+                      id="audio-context"
+                      type="text"
+                      maxLength={500}
+                      value={audioContext}
+                      onChange={(e) => onAudioContextChange(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                        }
+                      }}
+                      placeholder={copy.audioContextPlaceholder}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15 transition"
+                    />
                   </div>
-                  <input
-                    id="audio-context"
-                    type="text"
-                    maxLength={500}
-                    value={audioContext}
-                    onChange={(e) => onAudioContextChange(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                      }
-                    }}
-                    placeholder={copy.audioContextPlaceholder}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/15 transition"
-                  />
-                </div>
+                )}
               </div>
             )}
           </div>
@@ -1830,32 +1845,38 @@ export function InputPanel({
 
         {/* Bottom Controls Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2 border-t border-slate-100">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
-            <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={verificationRequested}
-                onChange={(e) => onVerificationChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-[#0b6477] focus:ring-cyan-700"
-              />
-              <SearchCheck className="h-4 w-4 text-cyan-700 shrink-0" />
-              <span>{copy.groundingToggle}</span>
-            </label>
+          {!elderMode ? (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
+              <label className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={verificationRequested}
+                  onChange={(e) => onVerificationChange(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-[#0b6477] focus:ring-cyan-700"
+                />
+                <SearchCheck className="h-4 w-4 text-cyan-700 shrink-0" />
+                <span>{copy.groundingToggle}</span>
+              </label>
 
-            <label
-              className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none"
-              title={copy.autoSpeakWarning}
-            >
-              <input
-                type="checkbox"
-                checked={autoSpeak}
-                onChange={(e) => onAutoSpeakChange(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-              />
-              <Volume2 className="h-4 w-4 text-blue-600 shrink-0" />
-              <span>{copy.autoSpeakToggle}</span>
-            </label>
-          </div>
+              <label
+                className="inline-flex items-center gap-2 text-xs sm:text-sm text-slate-700 cursor-pointer select-none"
+                title={copy.autoSpeakWarning}
+              >
+                <input
+                  type="checkbox"
+                  checked={autoSpeak}
+                  onChange={(e) => onAutoSpeakChange(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
+                />
+                <Volume2 className="h-4 w-4 text-blue-600 shrink-0" />
+                <span>{copy.autoSpeakToggle}</span>
+              </label>
+            </div>
+          ) : (
+            <p className="text-xs font-medium text-slate-600">
+              Web safety check runs automatically. Nothing is paid or clicked.
+            </p>
+          )}
 
           <div className="flex items-center gap-2">
             {loading && onCancel && (
@@ -1871,7 +1892,7 @@ export function InputPanel({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl kavach-btn-primary active:scale-[0.99] disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-2.5 transition shadow-xs"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl kavach-btn-primary active:scale-[0.99] disabled:bg-slate-300 disabled:shadow-none disabled:cursor-not-allowed text-white font-bold text-sm px-6 py-2.5 transition shadow-xs"
             >
               {loading ? (
                 <>
@@ -1879,13 +1900,13 @@ export function InputPanel({
                   <span>{copy.analyzing}</span>
                 </>
               ) : (
-                <span>{copy.analyzeRisk}</span>
+                <span>{elderMode ? "Check if This Is Safe" : copy.analyzeRisk}</span>
               )}
             </button>
           </div>
         </div>
 
-        {autoSpeak && (
+        {autoSpeak && !elderMode && (
           <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-1.5">
             {copy.autoSpeakWarning}
           </p>

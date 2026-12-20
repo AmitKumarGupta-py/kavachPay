@@ -3,10 +3,12 @@ import {
   Brain,
   Clock,
   History,
+  PhoneCall,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
   Trash2,
+  UserPlus,
 } from "lucide-react";
 import {
   analyzeFile,
@@ -32,6 +34,13 @@ import { SAMPLE_SCENARIOS } from "./data/samples";
 import { UI_COPY, LANGUAGE_OPTIONS, getLanguageMeta, type AppLanguage } from "./i18n";
 import type { AnalysisResponse, RiskCategory, SampleScenario } from "./types";
 import { redactDigitsForHistory } from "./utils/urlSafety";
+import {
+  isValidPhoneDigits,
+  loadTrustedContact,
+  normalizePhoneDigits,
+  saveTrustedContact,
+  type TrustedFamilyContact,
+} from "./utils/trustedContact";
 
 const HISTORY_STORAGE_KEY = "kavachpay_session_history_v1";
 const PRIVACY_MODE_KEY = "kavachpay_privacy_mode_v1";
@@ -154,6 +163,18 @@ export function App() {
       return false;
     }
   });
+  const [elderToast, setElderToast] = useState<string | null>(null);
+  const [trustedContact, setTrustedContact] = useState<TrustedFamilyContact | null>(
+    () => loadTrustedContact()
+  );
+  const [editingFamily, setEditingFamily] = useState(false);
+  const [familyNameInput, setFamilyNameInput] = useState(
+    () => loadTrustedContact()?.name ?? ""
+  );
+  const [familyPhoneInput, setFamilyPhoneInput] = useState(
+    () => loadTrustedContact()?.phone ?? ""
+  );
+  const [familyError, setFamilyError] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState<boolean>(() =>
     loadPrivacyMode()
   );
@@ -230,6 +251,17 @@ export function App() {
     };
   }, []);
 
+  // Apply real root-level scaling & high-contrast styles on <html> so Tailwind rem units scale properly
+  useEffect(() => {
+    document.documentElement.classList.toggle("elder-mode", elderMode);
+    if (elderMode) {
+      setVerificationRequested(true);
+    }
+    return () => {
+      document.documentElement.classList.remove("elder-mode");
+    };
+  }, [elderMode]);
+
   const toggleElderMode = () => {
     setElderMode((prev) => {
       const next = !prev;
@@ -238,8 +270,37 @@ export function App() {
       } catch {
         // Ignore
       }
+      setElderToast(
+        next
+          ? "Simple Mode ON — bigger text, easy words & fewer buttons."
+          : "Simple Mode OFF — full technical view restored."
+      );
+      window.setTimeout(() => setElderToast(null), 2800);
       return next;
     });
+  };
+
+  const handleSaveTrustedContact = () => {
+    const cleanName = familyNameInput.trim().slice(0, 40);
+    const digits = normalizePhoneDigits(familyPhoneInput);
+    if (!cleanName || !isValidPhoneDigits(digits)) {
+      setFamilyError("Enter a name and a valid 10–15 digit phone number.");
+      return;
+    }
+    const next: TrustedFamilyContact = { name: cleanName, phone: digits };
+    saveTrustedContact(next);
+    setTrustedContact(next);
+    setFamilyError(null);
+    setEditingFamily(false);
+  };
+
+  const handleClearTrustedContact = () => {
+    saveTrustedContact(null);
+    setTrustedContact(null);
+    setFamilyNameInput("");
+    setFamilyPhoneInput("");
+    setFamilyError(null);
+    setEditingFamily(false);
   };
 
   useEffect(() => {
@@ -335,7 +396,7 @@ export function App() {
       try {
         data = await analyzeTextStream(
           content,
-          verify,
+          elderMode ? true : verify,
           {
             signal: controller.signal,
             onStatus: (stage, msg) => {
@@ -348,7 +409,8 @@ export function App() {
               setLiveThinking((prev) => prev + delta);
             },
           },
-          language
+          language,
+          elderMode
         );
       } catch (streamErr) {
         if (
@@ -360,7 +422,13 @@ export function App() {
         }
         setStreamStage("extracting");
         setStreamStatus("Retrying via standard response...");
-        data = await analyzeText(content, verify, controller.signal, language);
+        data = await analyzeText(
+          content,
+          elderMode ? true : verify,
+          controller.signal,
+          language,
+          elderMode
+        );
       }
       if (!controller.signal.aborted) {
         setResult(data);
@@ -401,7 +469,7 @@ export function App() {
       try {
         data = await analyzeFileStream(
           targetFile,
-          verificationRequested,
+          elderMode ? true : verificationRequested,
           targetContext,
           {
             signal: controller.signal,
@@ -415,7 +483,8 @@ export function App() {
               setLiveThinking((prev) => prev + delta);
             },
           },
-          language
+          language,
+          elderMode
         );
       } catch (streamErr) {
         if (
@@ -429,10 +498,11 @@ export function App() {
         setStreamStatus("Retrying via standard response...");
         data = await analyzeFile(
           targetFile,
-          verificationRequested,
+          elderMode ? true : verificationRequested,
           targetContext,
           controller.signal,
-          language
+          language,
+          elderMode
         );
       }
       if (!controller.signal.aborted) {
@@ -538,7 +608,7 @@ export function App() {
   const thinkingText = result?.agent_thinking ?? (liveThinking || null);
 
   return (
-    <div className={`min-h-screen flex flex-col kavach-canvas ${elderMode ? "elder-mode" : ""}`}>
+    <div className="min-h-screen flex flex-col kavach-canvas">
       {globalDragActive && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#061826]/65 backdrop-blur-xs">
           <div className="rounded-2xl border-2 border-dashed border-teal-400 bg-white px-8 py-6 text-center shadow-2xl">
@@ -559,12 +629,97 @@ export function App() {
       />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
-        <SampleBar
-          language={language}
-          onSelectSample={handleSelectSample}
-          disabled={loading}
-          activeSampleId={activeSampleId}
-        />
+        {elderToast && (
+          <div
+            role="status"
+            className="rounded-xl border border-teal-300 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-[#064e3b] shadow-xs animate-fade-slide-up"
+          >
+            {elderToast}
+          </div>
+        )}
+
+        {/* Local-Only Trusted Family Contact Setup (shown in Simple Mode) */}
+        {elderMode && (
+          <section className="kavach-card rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <PhoneCall className="h-5 w-5 text-emerald-700 shrink-0" />
+                <div>
+                  <p className="text-sm font-bold text-[#082032]">
+                    {trustedContact
+                      ? `Trusted Family Contact: ${trustedContact.name} (${trustedContact.phone})`
+                      : "Add a Trusted Family Contact (Optional)"}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Saved only on this phone — gives you a 1-tap Call &amp; WhatsApp button during a scam.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingFamily((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-300 bg-cyan-50 hover:bg-cyan-100 px-3.5 py-2 text-xs font-bold text-cyan-900 transition"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>{trustedContact ? "Edit" : "Add Contact"}</span>
+                </button>
+                {trustedContact && (
+                  <button
+                    type="button"
+                    onClick={handleClearTrustedContact}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white hover:bg-rose-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:text-rose-700 transition"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {editingFamily && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200">
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={familyNameInput}
+                  onChange={(e) => setFamilyNameInput(e.target.value)}
+                  placeholder="Name (e.g., Son / Daughter)"
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#082032] focus:border-[#0b6477] focus:outline-none"
+                />
+                <input
+                  type="tel"
+                  maxLength={18}
+                  value={familyPhoneInput}
+                  onChange={(e) => setFamilyPhoneInput(e.target.value)}
+                  placeholder="10-digit mobile number"
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-[#082032] focus:border-[#0b6477] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveTrustedContact}
+                  className="rounded-xl kavach-btn-primary px-4 py-2.5 text-sm font-bold text-white transition"
+                >
+                  Save on This Device
+                </button>
+                {familyError && (
+                  <p className="sm:col-span-3 text-xs font-semibold text-rose-700">
+                    {familyError}
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {!elderMode && (
+          <SampleBar
+            language={language}
+            onSelectSample={handleSelectSample}
+            disabled={loading}
+            activeSampleId={activeSampleId}
+          />
+        )}
 
         <InputPanel
           language={language}
@@ -588,6 +743,7 @@ export function App() {
           onAutoSpeakChange={setAutoSpeak}
           loading={loading}
           error={error}
+          elderMode={elderMode}
           modalOpen={recoveryOpen || quickWizardOpen || cameraQrOpen}
           maxTextChars={backendLimits.maxTextChars}
           maxUploadBytes={backendLimits.maxUploadBytes}
@@ -613,7 +769,7 @@ export function App() {
         />
 
         {/* Recent Session Scans Bar & Privacy Mode Toggle */}
-        {(history.length > 0 || privacyMode) && (
+        {!elderMode && (history.length > 0 || privacyMode) && (
           <section
             aria-label="Recent scans in this session"
             className="kavach-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2.5"
@@ -710,14 +866,16 @@ export function App() {
               </ol>
 
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setThinkingOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1 rounded-full bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 px-2.5 py-1 text-[11px] font-semibold text-cyan-900 transition"
-                >
-                  <Brain className="h-3 w-3" />
-                  <span>{thinkingOpen ? copy.hideThinking : copy.watchLiveThinking}</span>
-                </button>
+                {!elderMode && (
+                  <button
+                    type="button"
+                    onClick={() => setThinkingOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1 rounded-full bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 px-2.5 py-1 text-[11px] font-semibold text-cyan-900 transition"
+                  >
+                    <Brain className="h-3 w-3" />
+                    <span>{thinkingOpen ? copy.hideThinking : copy.watchLiveThinking}</span>
+                  </button>
+                )}
                 <span className="inline-flex items-center gap-1 text-xs font-mono text-slate-500">
                   <Clock className="h-3.5 w-3.5" />
                   {(elapsedMs / 1000).toFixed(1)}s
@@ -746,6 +904,7 @@ export function App() {
               analyzedText={analyzedText}
               autoSpeak={autoSpeak}
               elderMode={elderMode}
+              trustedContact={trustedContact}
               language={language}
               onOpenRecoveryGuide={() => setRecoveryOpen(true)}
               onReanalyzeTranscript={(edited) => {
@@ -756,7 +915,7 @@ export function App() {
             />
           )}
 
-          {showThinkingPanel && (
+          {showThinkingPanel && !elderMode && (
             <ThinkingPanel
               thinking={thinkingText}
               isOpen={thinkingOpen}
