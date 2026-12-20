@@ -95,7 +95,7 @@ If a buffering proxy fails before streaming progress begins (non-HTTP network er
 | Concern | Handled By | Why |
 | :--- | :--- | :--- |
 | Reading messy screenshots, PDFs, call audio, code-switched regional text | Gemini (`gemini-helium`) + `gemini-transcribe-1` (`v1beta`) | Dedicated diarized STT (`VERBATIM` + Indian scam vocabulary) with Stage 2 multimodal triage and multilingual understanding across 14 Indian language modes |
-| Fraud indicator triggering & severity (`high`/`medium`/`low`) | Python `rules_engine.py` | Reproducible, auditable, testable rules (50 `pytest` cases) |
+| Fraud indicator triggering & severity (`high`/`medium`/`low`) | Python `rules_engine.py` | Reproducible, auditable, testable rules (51 `pytest` cases) |
 | Final `risk_category` (`HIGH_RISK`, `VERIFY_INDEPENDENTLY`, `SAFE_LOOKING`) | Python `decision_builder.py` | Prevents LLM hallucination or prompt injection from marking a high-risk scam as safe |
 | GSTIN format, state code, mod-36 check digit, IFSC & invoice arithmetic | Python `Decimal` math | Exact arithmetic (`tolerance > ₹2.00`), 11-char IFSC check, and standard Indian GST slab enforcement (`0, 0.25, 3, 5, 12, 18, 28%`) |
 | URL, `.bank.in`, typosquatting & `upi://pay|collect|mandate` inspection | Python `urllib.parse.urlparse` | Zero network I/O (no SSRF risk); catches homoglyphs/punycode, ASCII lookalikes, `.bank.in` allowlist, shorteners, suspicious TLDs, and AutoPay mandates |

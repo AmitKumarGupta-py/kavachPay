@@ -3,6 +3,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Languages,
   LifeBuoy,
   Loader2,
   MessageCircleHeart,
@@ -18,6 +19,10 @@ import {
   X,
 } from "lucide-react";
 import { sendAssistantChat, synthesizeSpeechTts } from "../api";
+import {
+  ASSISTANT_QUICK_LANGS,
+  getAssistantCopy,
+} from "../data/assistantI18n";
 import { getLanguageMeta, type AppLanguage } from "../i18n";
 import type {
   AssistantAction,
@@ -32,6 +37,7 @@ interface VoiceAssistantDrawerProps {
   onOpen: () => void;
   onClose: () => void;
   language: AppLanguage;
+  onLanguageChange: (lang: AppLanguage) => void;
   elderMode: boolean;
   caseContext?: string | null;
   onOpenRecoveryGuide: () => void;
@@ -85,90 +91,29 @@ function getSpeechCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-const DEFAULT_ACTIONS: AssistantAction[] = [
-  { id: "call_1930", label: "Call 1930 (24×7 Helpline)", href: "tel:1930", kind: "tel" },
-  { id: "cybercrime_portal", label: "Open cybercrime.gov.in", href: "https://cybercrime.gov.in", kind: "url" },
-  { id: "bank_helplines", label: "Bank Fraud Helplines", href: "#recovery-guide", kind: "internal" },
-];
-
 function buildInitialGreeting(lang: AppLanguage): ChatTurn {
-  if (lang === "hi") {
-    return {
-      id: "welcome",
-      role: "assistant",
-      content:
-        "नमस्ते! मैं KavachPay सहायक हूँ।\n" +
-        "आप माइक दबाकर बोल सकते हैं या नीचे बटन चुन सकते हैं:\n" +
-        "1. पैसे भेजने से पहले जांच करें।\n" +
-        "2. पैसे कट गए हों तो 1930 और cybercrime.gov.in की शिकायत में मदद लें।",
-      quickReplies: [
-        "पैसे कट चुके हैं",
-        "संदिग्ध कॉल/मैसेज जांचना है",
-        "शिकायत लिखने में मदद करो",
-      ],
-      actions: DEFAULT_ACTIONS,
-    };
-  }
-  if (lang === "hinglish") {
-    return {
-      id: "welcome",
-      role: "assistant",
-      content:
-        "Namaste! Main KavachPay Sahayak hoon.\n" +
-        "Aap mic dabakar bol sakte hain ya niche button tap karein:\n" +
-        "1. Paise bhejne se pehle check karein.\n" +
-        "2. Paise kat gaye hon to 1930 aur cybercrime.gov.in complaint mein help lein.",
-      quickReplies: [
-        "Maine paise bhej diye",
-        "Digital Arrest call aayi hai",
-        "Complaint draft likho",
-      ],
-      actions: DEFAULT_ACTIONS,
-    };
-  }
+  const pack = getAssistantCopy(lang);
   return {
     id: "welcome",
     role: "assistant",
-    content:
-      "Namaste! I am KavachPay Sahayak — your voice-guided safety helper.\n" +
-      "Tap the microphone to speak or choose a quick option below:\n" +
-      "1. Before paying: check if a call, link, or QR looks safe.\n" +
-      "2. After fraud: step-by-step help to call 1930 and file your complaint.",
-    quickReplies: [
-      "I already sent money",
-      "Threatening Digital Arrest call",
-      "Help me file on cybercrime.gov.in",
-    ],
-    actions: DEFAULT_ACTIONS,
+    content: pack.welcomeText,
+    quickReplies: [...pack.welcomeQuick],
+    actions: pack.actions,
   };
 }
 
-function buildOfflineEmergencyTurn(stage: AssistantStage): ChatTurn {
-  if (stage === "before") {
-    return {
-      id: `offline-${Date.now()}`,
-      role: "assistant",
-      fallbackUsed: true,
-      content:
-        "Offline emergency checklist (before paying):\n" +
-        "1. Never enter a UPI PIN or scan a QR code to receive money or a refund.\n" +
-        "2. Real Police, CBI, TRAI, or banks never ask for OTPs or threaten Digital Arrest on a call.\n" +
-        "3. Hang up and check directly inside your official bank or UPI app.",
-      actions: DEFAULT_ACTIONS,
-      quickReplies: ["I already sent money", "Open bank helplines"],
-    };
-  }
+function buildOfflineEmergencyTurn(
+  lang: AppLanguage,
+  stage: AssistantStage
+): ChatTurn {
+  const pack = getAssistantCopy(lang);
   return {
     id: `offline-${Date.now()}`,
     role: "assistant",
     fallbackUsed: true,
-    content:
-      "Connection unavailable — follow these urgent official steps right now:\n" +
-      "1. Hang up and disconnect from the caller. Remove AnyDesk/TeamViewer if installed.\n" +
-      "2. Call 1930 immediately (first 1–2 hours give the best chance to freeze stolen money).\n" +
-      "3. Call your bank's official 24×7 fraud helpline and file on cybercrime.gov.in.",
-    actions: DEFAULT_ACTIONS,
-    quickReplies: ["Open bank helplines", "Before paying tips"],
+    content: stage === "before" ? pack.offlineBefore : pack.offlineAfter,
+    actions: pack.actions,
+    quickReplies: [...pack.welcomeQuick].slice(0, 2),
   };
 }
 
@@ -177,10 +122,12 @@ export function VoiceAssistantDrawer({
   onOpen,
   onClose,
   language,
+  onLanguageChange,
   elderMode,
   caseContext = null,
   onOpenRecoveryGuide,
 }: VoiceAssistantDrawerProps) {
+  const pack = getAssistantCopy(language);
   const langMeta = getLanguageMeta(language);
   const speechSupported = useMemo(() => Boolean(getSpeechCtor()), []);
   const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -208,6 +155,10 @@ export function VoiceAssistantDrawer({
   const interimRef = useRef("");
   const draftRef = useRef("");
   draftRef.current = draftInput;
+  const langRef = useRef(language);
+  langRef.current = language;
+  const bcp47Ref = useRef(langMeta.bcp47);
+  bcp47Ref.current = langMeta.bcp47;
   const aiAudioRef = useRef<HTMLAudioElement | null>(null);
   const aiAudioUrlRef = useRef<string | null>(null);
   const voicesTimerRef = useRef<number | null>(null);
@@ -216,7 +167,7 @@ export function VoiceAssistantDrawer({
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
 
-  // Sync welcome greeting only if user hasn't started chatting yet
+  // Keep welcome greeting synced when language switches before first user message
   useEffect(() => {
     setTurns((prev) =>
       prev.length === 1 && prev[0].id === "welcome"
@@ -302,31 +253,95 @@ export function VoiceAssistantDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const speakText = (turnId: string, text: string) => {
-    if (!ttsSupported) return;
+  const playServerAiVoice = async (
+    turnId: string,
+    text: string,
+    langCode: AppLanguage = langRef.current
+  ): Promise<boolean> => {
     stopVoiceOutput();
+    setVoiceError(null);
+    setLoadingTtsId(turnId);
+    try {
+      const blob = await synthesizeSpeechTts(text.slice(0, 600), langCode);
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      aiAudioRef.current = audio;
+      aiAudioUrlRef.current = url;
+      audio.onplay = () => setSpeakingTurnId(turnId);
+      audio.onended = () => stopVoiceOutput();
+      audio.onerror = () => {
+        stopVoiceOutput();
+      };
+      await audio.play();
+      return true;
+    } catch {
+      stopVoiceOutput();
+      return false;
+    } finally {
+      setLoadingTtsId(null);
+    }
+  };
+
+  const speakBrowserOnly = (
+    turnId: string,
+    text: string,
+    langCode: AppLanguage = langRef.current
+  ) => {
+    if (!ttsSupported) return;
+    const meta = getLanguageMeta(langCode);
     const clean = text.replace(/\n+/g, ". ").slice(0, 900);
     const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.lang = langMeta.bcp47;
+    utterance.lang = meta.bcp47;
     utterance.rate = elderMode ? 0.85 : 0.93;
+    const voices = window.speechSynthesis.getVoices();
+    const exact =
+      voices.find((v) => v.lang.toLowerCase() === meta.bcp47.toLowerCase()) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(langCode));
+    const fallback =
+      exact ??
+      voices.find((v) => v.lang.toLowerCase() === "en-in") ??
+      voices.find((v) => v.lang.toLowerCase().startsWith("en"));
+    if (fallback) utterance.voice = fallback;
+    utterance.onstart = () => setSpeakingTurnId(turnId);
+    utterance.onend = () => setSpeakingTurnId(null);
+    utterance.onerror = () => {
+      setSpeakingTurnId(null);
+      setVoiceError("Device voice unavailable here — tap AI Voice for natural speech.");
+    };
+    window.speechSynthesis.speak(utterance);
+  };
 
-    const runSpeak = () => {
+  const speakText = (
+    turnId: string,
+    text: string,
+    langCode: AppLanguage = langRef.current
+  ) => {
+    if (!ttsSupported) {
+      void playServerAiVoice(turnId, text, langCode);
+      return;
+    }
+    stopVoiceOutput();
+    const meta = getLanguageMeta(langCode);
+
+    const decideVoice = () => {
       const voices = window.speechSynthesis.getVoices();
-      const exact =
-        voices.find((v) => v.lang.toLowerCase() === langMeta.bcp47.toLowerCase()) ??
-        voices.find((v) => v.lang.toLowerCase().startsWith(language));
-      const fallback =
-        exact ??
-        voices.find((v) => v.lang.toLowerCase() === "en-in") ??
-        voices.find((v) => v.lang.toLowerCase().startsWith("en"));
-      if (fallback) utterance.voice = fallback;
-      utterance.onstart = () => setSpeakingTurnId(turnId);
-      utterance.onend = () => setSpeakingTurnId(null);
-      utterance.onerror = () => {
-        setSpeakingTurnId(null);
-        setVoiceError("Device voice unavailable here — try the AI Voice button on the reply.");
-      };
-      window.speechSynthesis.speak(utterance);
+      const hasNativeRegional =
+        langCode === "en" ||
+        voices.some(
+          (v) =>
+            v.lang.toLowerCase() === meta.bcp47.toLowerCase() ||
+            v.lang.toLowerCase().startsWith(langCode)
+        );
+      // For Hindi/Marathi/Tamil/Telugu/Punjabi, auto-prefer server AI Voice if browser lacks a native voice
+      if (!hasNativeRegional) {
+        void playServerAiVoice(turnId, text, langCode).then((ok) => {
+          if (!ok) {
+            speakBrowserOnly(turnId, text, langCode);
+          }
+        });
+        return;
+      }
+      speakBrowserOnly(turnId, text, langCode);
     };
 
     if (window.speechSynthesis.getVoices().length === 0) {
@@ -335,7 +350,7 @@ export function VoiceAssistantDrawer({
         voicesTimerRef.current = null;
         if (!fired) {
           fired = true;
-          runSpeak();
+          decideVoice();
         }
       }, 250);
       window.speechSynthesis.onvoiceschanged = () => {
@@ -346,36 +361,11 @@ export function VoiceAssistantDrawer({
         }
         if (!fired) {
           fired = true;
-          runSpeak();
+          decideVoice();
         }
       };
     } else {
-      runSpeak();
-    }
-  };
-
-  const playServerAiVoice = async (turnId: string, text: string) => {
-    stopVoiceOutput();
-    setVoiceError(null);
-    setLoadingTtsId(turnId);
-    try {
-      const blob = await synthesizeSpeechTts(text.slice(0, 600), language);
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      aiAudioRef.current = audio;
-      aiAudioUrlRef.current = url;
-      audio.onplay = () => setSpeakingTurnId(turnId);
-      audio.onended = () => stopVoiceOutput();
-      audio.onerror = () => {
-        stopVoiceOutput();
-        setVoiceError("Could not play AI Voice audio. Tap Listen for device voice.");
-      };
-      await audio.play();
-    } catch {
-      stopVoiceOutput();
-      setVoiceError("AI Voice is temporarily unavailable. Tap Listen for device voice.");
-    } finally {
-      setLoadingTtsId(null);
+      decideVoice();
     }
   };
 
@@ -388,6 +378,7 @@ export function VoiceAssistantDrawer({
     setVoiceError(null);
     stopVoiceOutput();
 
+    const activeLang = langRef.current;
     const activeStage = options?.overrideStage ?? stage;
     const userTurn: ChatTurn = {
       id: `user-${Date.now()}`,
@@ -411,7 +402,7 @@ export function VoiceAssistantDrawer({
     try {
       const data = await sendAssistantChat({
         messages: apiMessages,
-        language,
+        language: activeLang,
         simpleMode: true,
         stage: activeStage,
         caseContext,
@@ -428,15 +419,15 @@ export function VoiceAssistantDrawer({
         fallbackUsed: data.fallback_used,
       };
       setTurns((prev) => [...prev, replyTurn]);
-      if (autoSpeakReply && options?.spoken && ttsSupported) {
-        speakText(replyTurn.id, replyTurn.content);
+      if (autoSpeakReply && options?.spoken) {
+        speakText(replyTurn.id, replyTurn.content, activeLang);
       }
     } catch {
       if (controller.signal.aborted) return;
-      const fallbackTurn = buildOfflineEmergencyTurn(activeStage);
+      const fallbackTurn = buildOfflineEmergencyTurn(activeLang, activeStage);
       setTurns((prev) => [...prev, fallbackTurn]);
-      if (autoSpeakReply && options?.spoken && ttsSupported) {
-        speakText(fallbackTurn.id, fallbackTurn.content);
+      if (autoSpeakReply && options?.spoken) {
+        speakText(fallbackTurn.id, fallbackTurn.content, activeLang);
       }
     } finally {
       if (abortRef.current === controller) {
@@ -461,7 +452,7 @@ export function VoiceAssistantDrawer({
       rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
-      rec.lang = langMeta.bcp47;
+      rec.lang = bcp47Ref.current;
 
       rec.onresult = (event: SpeechRecognitionEventLike) => {
         let finalChunk = "";
@@ -541,6 +532,21 @@ export function VoiceAssistantDrawer({
     startListeningSession();
   };
 
+  const handleSwitchLanguage = (nextLang: AppLanguage) => {
+    stopVoiceOutput();
+    onLanguageChange(nextLang);
+    bcp47Ref.current = getLanguageMeta(nextLang).bcp47;
+    langRef.current = nextLang;
+    if (isListening || wantListenRef.current) {
+      // Restart mic immediately on the newly selected Indian language locale
+      try {
+        recRef.current?.stop();
+      } catch {
+        // Ignore
+      }
+    }
+  };
+
   const handleCopyDraft = async (id: string, draft: IncidentReportDraft) => {
     const content = `Helpline: ${draft.helpline}\nSubject: ${draft.subject}\n\n${draft.body}`;
     try {
@@ -555,13 +561,9 @@ export function VoiceAssistantDrawer({
   const handleStageSelect = (nextStage: AssistantStage) => {
     setStage(nextStage);
     if (nextStage === "after") {
-      void sendMessage("I already sent money or got scammed. Tell me the exact steps to freeze and file a complaint.", {
-        overrideStage: "after",
-      });
+      void sendMessage(pack.afterPrompt, { overrideStage: "after" });
     } else if (nextStage === "before") {
-      void sendMessage("Before I pay or share anything, tell me what to check so I stay safe.", {
-        overrideStage: "before",
-      });
+      void sendMessage(pack.beforePrompt, { overrideStage: "before" });
     }
   };
 
@@ -624,7 +626,7 @@ export function VoiceAssistantDrawer({
             <Mic className="h-3.5 w-3.5" />
             <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-teal-300 animate-pulse" />
           </span>
-          <span>Ask Sahayak</span>
+          <span>{pack.launcherLabel}</span>
         </button>
       )}
 
@@ -649,10 +651,10 @@ export function VoiceAssistantDrawer({
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-base font-extrabold leading-tight truncate">
-                    KavachPay Sahayak
+                    {pack.title}
                   </h2>
                   <p className="text-xs text-sky-100/80 truncate">
-                    Voice guide — before or after fraud ({langMeta.nativeName})
+                    {pack.subtitle} ({langMeta.nativeName})
                   </p>
                 </div>
               </div>
@@ -681,13 +683,32 @@ export function VoiceAssistantDrawer({
               </div>
             </div>
 
-            {/* Stage Selector & Privacy Notice */}
+            {/* 1-Tap Language Pills + Stage Selector + Privacy Notice */}
             <div className="bg-white border-b border-[#d5e2eb] px-4 py-2.5 space-y-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Languages className="h-3.5 w-3.5 text-cyan-800 shrink-0 mr-0.5" />
+                {ASSISTANT_QUICK_LANGS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => handleSwitchLanguage(opt.code)}
+                    aria-pressed={language === opt.code}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition ${
+                      language === opt.code
+                        ? "bg-[#0b6477] border-[#0b6477] text-white shadow-xs"
+                        : "bg-slate-50 border-slate-200 text-slate-700 hover:bg-cyan-50 hover:border-cyan-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { id: "before", label: "Before Paying" },
-                    { id: "after", label: "Already Scammed" },
+                    { id: "before", label: pack.beforePill },
+                    { id: "after", label: pack.afterPill },
                   ] as const
                 ).map((item) => (
                   <button
@@ -713,12 +734,12 @@ export function VoiceAssistantDrawer({
                     onChange={(e) => setAutoSpeakReply(e.target.checked)}
                     className="h-3.5 w-3.5 rounded border-slate-300 text-blue-700"
                   />
-                  <span>Speak reply</span>
+                  <span>{pack.speakReplyLabel}</span>
                 </label>
               </div>
               <p className="flex items-center gap-1.5 text-[11px] text-slate-600">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                <span>Never share OTP, UPI PIN, CVV, or password here.</span>
+                <span>{pack.privacyLine}</span>
               </p>
             </div>
 
@@ -757,12 +778,12 @@ export function VoiceAssistantDrawer({
                             {speakingTurnId === turn.id ? (
                               <>
                                 <VolumeX className="h-3.5 w-3.5" />
-                                <span>Stop</span>
+                                <span>{pack.stopBtn}</span>
                               </>
                             ) : (
                               <>
                                 <Volume2 className="h-3.5 w-3.5" />
-                                <span>Listen</span>
+                                <span>{pack.listenBtn}</span>
                               </>
                             )}
                           </button>
@@ -770,15 +791,25 @@ export function VoiceAssistantDrawer({
                         <button
                           type="button"
                           disabled={loadingTtsId === turn.id}
-                          onClick={() => void playServerAiVoice(turn.id, turn.content)}
+                          onClick={() =>
+                            void playServerAiVoice(turn.id, turn.content).then((ok) => {
+                              if (!ok) {
+                                setVoiceError(
+                                  "AI Voice is unavailable right now — tap Listen for device voice."
+                                );
+                              }
+                            })
+                          }
                           className="inline-flex items-center gap-1 rounded-full border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 disabled:opacity-50 px-2.5 py-1 text-[11px] font-bold text-cyan-900 transition"
                         >
                           <Sparkles className="h-3 w-3" />
-                          <span>{loadingTtsId === turn.id ? "Loading…" : "AI Voice"}</span>
+                          <span>
+                            {loadingTtsId === turn.id ? pack.loadingVoice : pack.aiVoiceBtn}
+                          </span>
                         </button>
                         {turn.fallbackUsed && (
                           <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
-                            Offline safe guide
+                            {pack.offlineBadge}
                           </span>
                         )}
                       </div>
@@ -794,22 +825,24 @@ export function VoiceAssistantDrawer({
                       <div className="w-full rounded-xl border border-rose-200 bg-rose-50/70 p-3 space-y-2">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-extrabold text-rose-950">
-                            Ready Complaint Draft ({turn.complaintDraft.helpline})
+                            {pack.draftHeading} ({turn.complaintDraft.helpline})
                           </span>
                           <button
                             type="button"
-                            onClick={() => void handleCopyDraft(turn.id, turn.complaintDraft!)}
+                            onClick={() =>
+                              void handleCopyDraft(turn.id, turn.complaintDraft!)
+                            }
                             className="inline-flex items-center gap-1 rounded-lg bg-white border border-rose-300 hover:bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-900 transition"
                           >
                             {copiedId === turn.id ? (
                               <>
                                 <Check className="h-3.5 w-3.5 text-emerald-700" />
-                                <span>Copied</span>
+                                <span>{pack.copiedLabel}</span>
                               </>
                             ) : (
                               <>
                                 <Copy className="h-3.5 w-3.5" />
-                                <span>Copy Draft</span>
+                                <span>{pack.copyDraftBtn}</span>
                               </>
                             )}
                           </button>
@@ -823,20 +856,23 @@ export function VoiceAssistantDrawer({
                       </div>
                     )}
 
-                    {isLatestBot && turn.quickReplies && turn.quickReplies.length > 0 && !sending && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {turn.quickReplies.map((qr) => (
-                          <button
-                            key={qr}
-                            type="button"
-                            onClick={() => void sendMessage(qr)}
-                            className="rounded-full border border-[#0b6477]/35 bg-white hover:bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-[#084d62] transition"
-                          >
-                            {qr}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                    {isLatestBot &&
+                      turn.quickReplies &&
+                      turn.quickReplies.length > 0 &&
+                      !sending && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {turn.quickReplies.map((qr) => (
+                            <button
+                              key={qr}
+                              type="button"
+                              onClick={() => void sendMessage(qr)}
+                              className="rounded-full border border-[#0b6477]/35 bg-white hover:bg-cyan-50 px-3 py-1.5 text-xs font-semibold text-[#084d62] transition"
+                            >
+                              {qr}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                   </div>
                 );
               })}
@@ -844,7 +880,7 @@ export function VoiceAssistantDrawer({
               {sending && (
                 <div className="inline-flex items-center gap-2 rounded-2xl bg-white border border-[#d5e2eb] px-4 py-3 text-sm font-medium text-slate-700">
                   <Loader2 className="h-4 w-4 animate-spin text-cyan-700" />
-                  <span>Preparing simple steps…</span>
+                  <span>{pack.thinkingMsg}</span>
                 </div>
               )}
 
@@ -864,7 +900,8 @@ export function VoiceAssistantDrawer({
                   <span className="flex items-center gap-2 min-w-0">
                     <span className="h-2.5 w-2.5 rounded-full bg-rose-600 animate-ping shrink-0" />
                     <span className="truncate">
-                      Listening ({langMeta.bcp47})… {interimText ? `"${interimText}"` : "Speak now"}
+                      Listening ({langMeta.bcp47})…{" "}
+                      {interimText ? `"${interimText}"` : pack.speakBtn}
                     </span>
                   </span>
                 </div>
@@ -876,7 +913,9 @@ export function VoiceAssistantDrawer({
                     type="button"
                     disabled={sending}
                     onClick={handleToggleMic}
-                    aria-label={isListening ? "Stop and send voice message" : "Speak to Sahayak"}
+                    aria-label={
+                      isListening ? "Stop and send voice message" : "Speak to Sahayak"
+                    }
                     className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-3 text-xs font-bold text-white shrink-0 transition disabled:opacity-50 ${
                       isListening
                         ? "bg-rose-600 hover:bg-rose-700 animate-pulse"
@@ -886,12 +925,12 @@ export function VoiceAssistantDrawer({
                     {isListening ? (
                       <>
                         <MicOff className="h-4 w-4" />
-                        <span>Send</span>
+                        <span>{pack.sendBtn}</span>
                       </>
                     ) : (
                       <>
                         <Mic className="h-4 w-4" />
-                        <span className="hidden sm:inline">Speak</span>
+                        <span className="hidden sm:inline">{pack.speakBtn}</span>
                       </>
                     )}
                   </button>
@@ -910,9 +949,7 @@ export function VoiceAssistantDrawer({
                     }
                   }}
                   placeholder={
-                    speechSupported
-                      ? "Tap Speak or type what happened…"
-                      : "Type what happened…"
+                    speechSupported ? pack.placeholderVoice : pack.placeholderText
                   }
                   className="flex-1 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white px-3 py-2 text-sm text-[#082032] placeholder:text-slate-400 focus:border-[#0b6477] focus:outline-none focus:ring-2 focus:ring-cyan-700/15 resize-none"
                 />

@@ -971,6 +971,7 @@ export function App() {
         onOpen={() => setAssistantOpen(true)}
         onClose={() => setAssistantOpen(false)}
         language={language}
+        onLanguageChange={setLanguage}
         elderMode={elderMode}
         caseContext={
           result

@@ -60,7 +60,7 @@
   - **Family Warning & Exports:** **Copy Family Alert** & native mobile **Share Alert** (defanged URLs), **Alert Poster PNG** (Canvas-generated shareable card for WhatsApp groups), **Print / Save PDF Evidence Packet**, and enriched **Export `.txt`**.
   - **Multi-Transaction 1930 Complaint Builder:** Inside the Incident Reporting Draft card, expand **"Add Transaction Details"** to add up to 10 UTR/amount/date/bank rows with automatic **Total Reported Loss** sum strictly inside your browser (never sent to any server), a **Defang links** toggle (default ON), and direct links to **`cybercrime.gov.in`**, **NPCI UPI Dispute (`npci.org.in`)**, **Chakshu (`sancharsaathi.gov.in/sfc/`)**, **RBI Ombudsman (`cms.rbi.org.in`)**, and **Verify GSTIN (`services.gst.gov.in/services/searchtp`)**.
 - **Built-In "Already Scammed?" Victim Recovery Guide, Sahayak Voice Chatbot & Offline Quick Check**
-  - **KavachPay Sahayak (Voice-Enabled Fraud & Complaint Assistant):** Floating bottom-right drawer (`Ask Sahayak`) that helps non-tech users **before paying** or **after fraud** using **tap-to-speak voice input** (14 languages, auto-restarting across pauses), **Listen / AI Voice** spoken replies, stage pills (`Before Paying` / `Already Scammed`), tap-friendly quick replies, **copyable 1930 / `cybercrime.gov.in` complaint drafts**, server-allowlisted helpline buttons, and an offline/outage deterministic playbook fallback (`POST /api/v1/assistant/chat`).
+  - **KavachPay Sahayak (Voice-Enabled Multilingual Assistant):** Floating bottom-right drawer (`Ask Sahayak`) with **1-tap language pills (`English`, `हिन्दी`, `मराठी`, `தமிழ்`, `తెలుగు`, `ਪੰਜਾਬੀ`)** plus Hinglish & all 14 app modes, helping non-tech users **before paying** or **after fraud** using **tap-to-speak voice input** (synced to each language's `en-IN`/`hi-IN`/`mr-IN`/`ta-IN`/`te-IN`/`pa-IN` locale, auto-restarting across pauses), **auto-preferring server `AI Voice` (`gemini-3.8-flash-lite-tts`)** when the browser lacks a regional OS voice, localized action buttons, copyable `1930` / `cybercrime.gov.in` complaint drafts, and offline/outage native-language playbooks (`POST /api/v1/assistant/chat`).
   - Accessible anytime (even offline via PWA app-shell cache) from the header, `HIGH_RISK` verdict banner, report draft card, and footer.
   - Covers **Golden Hour (0–2 hrs)** immediate actions + 1-click `Call 1930 Now`, **5 official reporting portals**, a **searchable directory of 14 verified Indian banks' 24×7 toll-free fraud helplines** (`.bank.in` links) + **NPCI DigiSaathi (`14431 / 1800-891-3333`)** & PhonePe/Paytm/GPay dispute links, **RBI 3-working-day Zero-Liability** guidance, a persisted **7-item evidence checklist** (`X/7 ready`), focus-trapped modal accessibility, and a **Beware of Recovery Scammers** warning.
   - **Offline Quick Check Wizard & 60s Scam Flashcards:** 4-question instant red-flag check plus 5 bite-sized Indian scam flashcards with zero network dependency.
@@ -238,7 +238,7 @@ cd backend
 pip install -r requirements-dev.txt
 pytest -v
 ```
-All **50 unit and API tests** run with mocked Gemini calls (zero live API quota used).
+All **51 unit and API tests** run with mocked Gemini calls (zero live API quota used).
 
 ### 4. Production Frontend Build Check
 ```bash

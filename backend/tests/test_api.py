@@ -954,3 +954,30 @@ def test_assistant_chat_fallback_when_key_missing_or_upstream_fails(client: Test
     assert d2["fallback_used"] is True
     assert d2["stage_detected"] == "before"
     assert "UPI PIN" in d2["reply"]
+
+
+def test_assistant_multilingual_hi_mr_ta_te_pa_playbooks(client: TestClient) -> None:
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        GEMINI_API_KEY="",
+        RATE_LIMIT_PER_MINUTE=0,
+    )
+    cases = [
+        ("hi", "मेरे पैसे कट चुके हैं, शिकायत लिखनी है", "1930 पर कॉल करें", "वित्तीय"),
+        ("mr", "माझे पैसे कापले गेले आहेत, तक्रार करायची आहे", "1930 वर कॉल करा", "तक्रार"),
+        ("ta", "என் பணம் போய்விட்டது, புகார் பதிவு செய்ய வேண்டும்", "1930 அழைக்கவும்", "புகார்"),
+        ("te", "నా డబ్బు కట్ అయింది, ఫిర్యాదు రాయాలి", "1930 కు కాల్ చేయండి", "ఫిర్యాదు"),
+        ("pa", "ਮੇਰੇ ਪੈਸੇ ਕੱਟ ਚੁੱਕੇ ਹਨ, ਸ਼ਿਕਾਇਤ ਦਰਜ ਕਰਨੀ ਹੈ", "1930 'ਤੇ ਕਾਲ ਕਰੋ", "ਸ਼ਿਕਾਇਤ"),
+    ]
+    for lang, msg, expected_action_label, expected_subject_part in cases:
+        resp = client.post(
+            "/api/v1/assistant/chat",
+            json={"messages": [{"role": "user", "content": msg}], "language": lang},
+        )
+        assert resp.status_code == 200, f"Failed for {lang}"
+        body = resp.json()
+        assert body["language"] == lang
+        assert body["fallback_used"] is True
+        assert body["stage_detected"] == "after", f"Stage detection failed for {lang}"
+        assert any(expected_action_label in a["label"] for a in body["actions"]), f"Action label missing for {lang}: {body['actions']}"
+        assert body["complaint_draft"] is not None, f"Complaint draft missing for {lang}"
+        assert expected_subject_part in body["complaint_draft"]["subject"]
