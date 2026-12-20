@@ -50,16 +50,17 @@
   - Clicking a scenario card (with localized previews for `hinglish`, `hi`, `mr`, `ta`, `te`, and `bn`) only loads the sample input — analysis **never** auto-runs until you explicitly press **Analyze Risk** (or `Ctrl+Enter` inside the text area).
 - **Deterministic Rules + GSTIN / IFSC / Invoice Audit Engine**
   - Python independently verifies UPI PIN-to-receive traps, OTP/CVV/password prompts (ignoring legitimate bank security warnings), remote-access apps (`AnyDesk`, `TeamViewer`, `QuickSupport`, `RustDesk`), unofficial `.apk` & lure attachments (`.pdf.apk`, `.zip`, `.html`, `.vcf`, `.exe`), `upi://pay`/`collect`/`mandate` (AutoPay) deep links, ASCII typosquatting & homoglyph/lookalike domains, RBI **`.bank.in`** official domain allowlist, TRAI DLT promo (`-P`) headers & personal 10-digit numbers sending bank/KYC alerts, vendor bank-account-change (BEC) requests, fake payment screenshot reminders, investment/prepaid task scams, PDF active scripts, 11-char IFSC format, 15-char GSTIN state code + mod-36 check digit, GST slab validity, and `Decimal` invoice arithmetic (tolerance `> ₹2.00`).
-- **Live Gemini Thinking Stream (SSE)**
-  - Streams Gemini thought summaries in real time via Server-Sent Events (`/api/v1/analyze/*/stream`) with non-streaming fallback only before stream progress starts (avoiding duplicate quota burn), paired with an animated pipeline stepper, cancel button, and elapsed timer.
+- **Streaming Triage Pipeline (SSE)**
+  - Runs Server-Sent Events (`/api/v1/analyze/*/stream`) with live stage progress, non-streaming fallback only before stream progress starts (avoiding duplicate quota burn), animated pipeline stepper, cancel button, and elapsed timer. (The API still optionally returns `agent_thinking` / SSE `thinking` events for programmatic consumers; the frontend no longer shows the Agent Think Mode box to keep the UI calm and uncluttered.)
 - **Controlled Google Search Grounding**
   - Optional live verification via `google-genai` Google Search tool with sanitized queries; citation links are extracted strictly from `grounding_metadata.grounding_chunks`, validated for safe `http(s)` URLs, shown with their **real hostname + Official/External badge**, cached with TTL (300s), and never falsely mark official URL + unverified phone/UPI/scam cues as `corroborated`.
 - **Interactive Verdict Cockpit, Elder Mode & Reporting**
   - Clean scannable layout with KPI tiles, left-accent severity cards, clickable **"Why"** trigger chips, **inline highlighted evidence** (message + editable call transcript), **one-click copyable extracted identifiers** (defanged URLs, UPI IDs, phones, GSTINs, IFSCs, SMS headers), severity filters (`All`, `High`, `Medium`, `Low`), **Interactive Safety Checklist** (`X/Y done`), **Recent Scans** strip (`sessionStorage`, up to 6 scans) with **Private Mode (No History)** toggle and digit redaction.
-  - **Simple / Elder Mode:** Persisted larger typography, taller touch targets, and hidden internal rule codes.
+  - **Simple / Elder Mode (Full Overhaul):** Applies real root-level scaling (`html.elder-mode` at `112.5%` font size), higher-contrast slate/ink colors, `48px` minimum tap targets, and `3px` focus outlines. Declutters the screen (hides `SampleBar`, `Quick Check`, `Recent Scans`, `Pre-Scan` badges, optional context fields, and advanced toggles), adds a **local-only Trusted Family Contact** (`Call <Name>` / `Warn on WhatsApp`, stored solely in `localStorage`), requests plain-language jargon-free summaries via backend `simple_mode=true`, renders a **Traffic-Light Verdict + 3-Icon "Do NOT Do This" strip + slower `0.85x` Voice Readout**, and keeps all technical cards behind a single **"Show technical details"** toggle.
   - **Family Warning & Exports:** **Copy Family Alert** & native mobile **Share Alert** (defanged URLs), **Alert Poster PNG** (Canvas-generated shareable card for WhatsApp groups), **Print / Save PDF Evidence Packet**, and enriched **Export `.txt`**.
   - **Multi-Transaction 1930 Complaint Builder:** Inside the Incident Reporting Draft card, expand **"Add Transaction Details"** to add up to 10 UTR/amount/date/bank rows with automatic **Total Reported Loss** sum strictly inside your browser (never sent to any server), a **Defang links** toggle (default ON), and direct links to **`cybercrime.gov.in`**, **NPCI UPI Dispute (`npci.org.in`)**, **Chakshu (`sancharsaathi.gov.in/sfc/`)**, **RBI Ombudsman (`cms.rbi.org.in`)**, and **Verify GSTIN (`services.gst.gov.in/services/searchtp`)**.
-- **Built-In "Already Scammed?" Victim Recovery Guide & Offline Quick Check**
+- **Built-In "Already Scammed?" Victim Recovery Guide, Sahayak Voice Chatbot & Offline Quick Check**
+  - **KavachPay Sahayak (Voice-Enabled Fraud & Complaint Assistant):** Floating bottom-right drawer (`Ask Sahayak`) that helps non-tech users **before paying** or **after fraud** using **tap-to-speak voice input** (14 languages, auto-restarting across pauses), **Listen / AI Voice** spoken replies, stage pills (`Before Paying` / `Already Scammed`), tap-friendly quick replies, **copyable 1930 / `cybercrime.gov.in` complaint drafts**, server-allowlisted helpline buttons, and an offline/outage deterministic playbook fallback (`POST /api/v1/assistant/chat`).
   - Accessible anytime (even offline via PWA app-shell cache) from the header, `HIGH_RISK` verdict banner, report draft card, and footer.
   - Covers **Golden Hour (0–2 hrs)** immediate actions + 1-click `Call 1930 Now`, **5 official reporting portals**, a **searchable directory of 14 verified Indian banks' 24×7 toll-free fraud helplines** (`.bank.in` links) + **NPCI DigiSaathi (`14431 / 1800-891-3333`)** & PhonePe/Paytm/GPay dispute links, **RBI 3-working-day Zero-Liability** guidance, a persisted **7-item evidence checklist** (`X/7 ready`), focus-trapped modal accessibility, and a **Beware of Recovery Scammers** warning.
   - **Offline Quick Check Wizard & 60s Scam Flashcards:** 4-question instant red-flag check plus 5 bite-sized Indian scam flashcards with zero network dependency.
@@ -178,6 +179,7 @@ GeminiSprint/
         │   ├── qrDecoder.ts        # BarcodeDetector + jsQR universal offline QR decoder
         │   ├── upiParser.ts        # upi://pay, collect & mandate parser
         │   ├── languageDetect.ts   # Unicode-block Indian script detector
+        │   ├── trustedContact.ts   # Local-only family Call/WhatsApp contact helper (Simple Mode)
         │   └── alertPoster.ts      # Canvas PNG Family Scam-Alert poster generator
         ├── data/
         │   ├── samples.ts          # 5 scenarios with localized previews (hinglish, hi, mr, ta, te, bn)
@@ -185,15 +187,15 @@ GeminiSprint/
         │   ├── bankHelplines.ts    # 14 verified bank fraud helplines + DigiSaathi/UPI app disputes
         │   └── scamFlashcards.ts   # 5 bite-sized Indian scam awareness flashcards
         └── components/
-            ├── HeaderBanner.tsx        # /health status, 14-lang selector, Simple Mode, Quick Check, 1930
-            ├── SampleBar.tsx           # 5 localized scenario loader cards (manual analyze trigger)
+            ├── HeaderBanner.tsx        # Midnight teal-navy header, /health status, 14-lang selector, Simple Mode, 1930
+            ├── SampleBar.tsx           # 5 localized scenario loader cards (manual analyze trigger; hidden in Simple Mode)
             ├── InputPanel.tsx          # Text/File/Voice tabs, QR preview, resilient mic/dictation, Opus, lang detect
-            ├── ResultDashboard.tsx     # Verdict, TTS + AI Voice, Poster PNG, Print/PDF, chips, editable transcript
+            ├── ResultDashboard.tsx     # Standard + Simple Mode traffic-light verdict, TTS + AI Voice, Poster PNG, transcript
             ├── ReportDraftCard.tsx     # Multi-UTR 1930 builder, defang toggle, GSTIN verify & portal links
             ├── RecoveryGuideModal.tsx  # Focus-trapped guide, searchable 14 banks, persisted 7-item checklist
             ├── QuickWizardModal.tsx    # Offline 4-question check + 60s scam flashcards
             ├── CameraQrModal.tsx       # Safe live camera QR inspector (jsQR)
-            ├── ThinkingPanel.tsx       # Live Gemini reasoning viewer
+            ├── VoiceAssistantDrawer.tsx # Voice-enabled Sahayak before/after-fraud & complaint chatbot
             └── ErrorBoundary.tsx       # Crash fallback preserving 1930 & cybercrime.gov.in access
 ```
 
@@ -236,7 +238,7 @@ cd backend
 pip install -r requirements-dev.txt
 pytest -v
 ```
-All **47 unit and API tests** run with mocked Gemini calls (zero live API quota used).
+All **50 unit and API tests** run with mocked Gemini calls (zero live API quota used).
 
 ### 4. Production Frontend Build Check
 ```bash

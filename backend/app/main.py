@@ -12,6 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.assistant import (
+    build_assistant_prompt,
+    build_assistant_response_from_model,
+    build_fallback_assistant_response,
+    sanitize_chat_messages,
+)
 from app.config import Settings, get_settings
 from app.decision_builder import build_analysis_response
 from app.gemini_client import (
@@ -32,6 +38,8 @@ from app.normalizer import normalize_text, redact_pii
 from app.rules_engine import build_fallback_evidence
 from app.schemas import (
     AnalysisResponse,
+    AssistantChatRequest,
+    AssistantChatResponse,
     ExtractedEvidence,
     TextAnalysisRequest,
     TtsRequest,
@@ -724,6 +732,61 @@ async def synthesize_tts(
         media_type="audio/wav",
         headers={"Cache-Control": "no-store, no-cache"},
     )
+
+
+@app.post("/api/v1/assistant/chat", response_model=AssistantChatResponse)
+async def assistant_chat(
+    request: Request,
+    payload: AssistantChatRequest,
+    settings: Settings = Depends(get_settings),
+    gemini_service: GeminiExtractionService = Depends(get_gemini_service),
+) -> AssistantChatResponse:
+    """Voice-friendly KavachPay Sahayak guide for before/after fraud & complaint filing."""
+    _check_rate_limit(request, settings, scope="assistant")
+    lang = normalize_language(payload.language)
+    safe_messages = sanitize_chat_messages(payload.messages)
+
+    if not settings.GEMINI_API_KEY.strip():
+        return build_fallback_assistant_response(
+            messages=safe_messages,
+            language=lang,
+            requested_stage=payload.stage,
+        )
+
+    prompt = build_assistant_prompt(
+        messages=safe_messages,
+        language=lang,
+        simple_mode=payload.simple_mode,
+        stage=payload.stage,
+        case_context=payload.case_context,
+    )
+    try:
+        model_out = await gemini_service.generate_assistant_reply(prompt)
+        return build_assistant_response_from_model(model_out, language=lang)
+    except HTTPException as exc:
+        if exc.status_code in (
+            status.HTTP_502_BAD_GATEWAY,
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            status.HTTP_504_GATEWAY_TIMEOUT,
+        ):
+            logger.warning(
+                f"Returning deterministic Sahayak playbook fallback after HTTP {exc.status_code}"
+            )
+            return build_fallback_assistant_response(
+                messages=safe_messages,
+                language=lang,
+                requested_stage=payload.stage,
+            )
+        raise
+    except Exception as exc:
+        logger.warning(
+            f"Returning deterministic Sahayak playbook fallback after {type(exc).__name__}"
+        )
+        return build_fallback_assistant_response(
+            messages=safe_messages,
+            language=lang,
+            requested_stage=payload.stage,
+        )
 
 
 def _mount_frontend(application: FastAPI, settings: Settings) -> None:

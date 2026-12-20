@@ -142,3 +142,63 @@ class AnalysisResponse(BaseModel):
     agent_thinking: Optional[str] = None
     decision_trace: list[str] = Field(default_factory=list)
     disclaimer: str
+
+
+class AssistantMessage(BaseModel):
+    """Single chat turn for the voice-enabled Sahayak fraud & complaint guide."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class AssistantChatRequest(BaseModel):
+    """Request payload for /api/v1/assistant/chat."""
+
+    messages: list[AssistantMessage] = Field(default_factory=list)
+    language: str = "en"
+    simple_mode: bool = True
+    stage: Literal["auto", "before", "after"] = "auto"
+    case_context: Optional[str] = None
+
+
+class AssistantAction(BaseModel):
+    """Server-allowlisted safe action button shown beneath an assistant reply."""
+
+    id: str
+    label: str
+    href: str
+    kind: Literal["tel", "url", "internal"]
+
+
+class AssistantModelOutput(BaseModel):
+    """Strict structured output returned by Gemini for the Sahayak assistant."""
+
+    reply: str
+    stage_detected: Literal["before", "after", "general"] = "general"
+    quick_replies: list[str] = Field(default_factory=list)
+    include_action_ids: list[
+        Literal[
+            "call_1930",
+            "cybercrime_portal",
+            "bank_helplines",
+            "digisaathi_14431",
+            "chakshu_portal",
+            "npci_upi",
+            "rbi_ombudsman",
+        ]
+    ] = Field(default_factory=list)
+    prepare_complaint_draft: bool = False
+    complaint_subject: Optional[str] = None
+    complaint_body: Optional[str] = None
+
+
+class AssistantChatResponse(BaseModel):
+    """Response payload returned by /api/v1/assistant/chat."""
+
+    reply: str
+    stage_detected: Literal["before", "after", "general"] = "general"
+    quick_replies: list[str] = Field(default_factory=list)
+    actions: list[AssistantAction] = Field(default_factory=list)
+    complaint_draft: Optional[IncidentReportDraft] = None
+    fallback_used: bool = False
+    language: str = "en"

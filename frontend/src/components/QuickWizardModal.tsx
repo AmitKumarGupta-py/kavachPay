@@ -38,7 +38,7 @@ const QUESTIONS = [
   },
   {
     id: "apk",
-    label: "Did they ask you to install AnyDesk, TeamViewer, QuickSupport, or a WhatsApp `.apk` file?",
+    label: "Did they ask you to install AnyDesk, TeamViewer, QuickSupport, or a WhatsApp .apk file?",
     risk: "high" as const,
     why: "These tools let scammers view your OTPs and hijack your bank account.",
   },

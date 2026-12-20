@@ -16,6 +16,7 @@ All API endpoints are served from the same HTTPS origin as the frontend (`https:
 | `POST` | `/api/v1/analyze/file` | `multipart/form-data` | Analyze screenshot, PDF invoice, or call/WhatsApp audio recording and return JSON |
 | `POST` | `/api/v1/analyze/file/stream` | `multipart/form-data` | Same as above, streaming live Gemini thinking via SSE (`text/event-stream`) |
 | `POST` | `/api/v1/tts` | `application/json` | Opt-in natural AI voice readout (`audio/wav`, PII-redacted, max `600` chars) via Gemini TTS (`v1beta`) |
+| `POST` | `/api/v1/assistant/chat` | `application/json` | Voice-friendly Sahayak guided chat for before/after fraud & complaint drafts (with deterministic fallback) |
 
 ---
 
@@ -84,7 +85,8 @@ Additional probes: `GET /health/live` (process liveness) and `GET /health/ready`
 {
   "content": "URGENT: Dear SBI customer your YONO KYC expires in 2 hours! Update PAN at http://sbi-kyc-verify88.xyz/update",
   "verification_requested": true,
-  "language": "en"
+  "language": "en",
+  "simple_mode": false
 }
 ```
 
@@ -93,6 +95,7 @@ Additional probes: `GET /health/live` (process liveness) and `GET /health/ready`
 | `content` | `string` | Yes | Non-empty after normalization, max `12,000` chars |
 | `verification_requested` | `boolean` | No | Default `false` |
 | `language` | `string` | No | Default `"en"`; any of the 14 supported codes above |
+| `simple_mode` | `boolean` | No | Default `false`; when `true`, instructs Gemini to write calm, jargon-free 1–2 sentence summaries for seniors/families |
 
 **Example:**
 ```bash
@@ -113,6 +116,7 @@ curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/text \
 | `verification_requested` | `boolean` | No | Default `false` |
 | `context` | `string` | No | Optional untrusted context, max `12,000` chars |
 | `language` | `string` | No | Default `"en"`; any of the 14 supported codes above |
+| `simple_mode` | `boolean` | No | Default `false`; when `true`, instructs Gemini to write calm, jargon-free 1–2 sentence summaries |
 
 **Example (Audio Vishing Analysis):**
 ```bash
@@ -125,7 +129,26 @@ curl -X POST https://aikavachpay.cloud.run/api/v1/analyze/file \
 
 ---
 
-## 4. `POST /api/v1/tts`
+## 4. `POST /api/v1/assistant/chat`
+
+Voice-friendly guided assistant (**KavachPay Sahayak**) helping users stay safe before paying or follow step-by-step recovery & complaint procedures (`1930`, `cybercrime.gov.in`, bank helplines, Chakshu, RBI Ombudsman). User turns and optional `case_context` are PII-redacted and delimiter-neutralized before calling Gemini (`GEMINI_MODEL`). All returned `actions` (`tel:` / `https://`) come strictly from a server-side allowlist — never generated freely by the LLM. If `GEMINI_API_KEY` is missing or Gemini fails, returns a deterministic multilingual playbook (`fallback_used: true`).
+
+**Request Body:**
+```json
+{
+  "messages": [{"role": "user", "content": "I already sent money to a fake caller"}],
+  "language": "en",
+  "simple_mode": true,
+  "stage": "auto",
+  "case_context": null
+}
+```
+
+**Response Fields:** `reply`, `stage_detected` (`"before" | "after" | "general"`), `quick_replies`, `actions`, `complaint_draft` (optional), `fallback_used`, `language`.
+
+---
+
+## 5. `POST /api/v1/tts`
 
 Opt-in natural Indian-language speech synthesis powered by `GEMINI_TTS_MODEL` (default `gemini-3.8-flash-lite-tts` on `v1beta`). Input text is normalized, PII-redacted via `redact_pii`, and capped at `TTS_MAX_CHARS` (`600` chars). Uses the stricter upload rate-limit bucket and returns `audio/wav` with `Cache-Control: no-store`.
 

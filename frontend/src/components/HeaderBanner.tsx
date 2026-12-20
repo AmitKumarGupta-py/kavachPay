@@ -154,9 +154,9 @@ export function HeaderBanner({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 shrink-0">
             <label
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-xs transition cursor-pointer whitespace-nowrap"
               title="Switch UI, AI explanation, voice dictation & spoken alert language"
             >
               <Languages className="h-3.5 w-3.5 text-teal-300 shrink-0" />
@@ -185,7 +185,7 @@ export function HeaderBanner({
                 onClick={onToggleElderMode}
                 aria-pressed={elderMode}
                 title="Toggle larger text & simplified family view"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition ${
                   elderMode
                     ? "bg-teal-400/25 border-teal-300/60 text-teal-100"
                     : "bg-white/10 hover:bg-white/15 border-white/15 text-sky-50"
@@ -200,7 +200,7 @@ export function HeaderBanner({
               <button
                 type="button"
                 onClick={onOpenQuickWizard}
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/40 px-3 py-1.5 text-xs font-semibold text-sky-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/40 px-2.5 py-1.5 text-xs font-semibold text-sky-50 whitespace-nowrap transition"
               >
                 <Sparkles className="h-3.5 w-3.5 text-sky-200 shrink-0" />
                 <span>Quick Check</span>
@@ -211,7 +211,7 @@ export function HeaderBanner({
               <button
                 type="button"
                 onClick={onOpenRecoveryGuide}
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/45 px-3 py-1.5 text-xs font-semibold text-amber-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/45 px-2.5 py-1.5 text-xs font-semibold text-amber-100 whitespace-nowrap transition"
               >
                 <LifeBuoy className="h-3.5 w-3.5 text-amber-300 shrink-0" />
                 <span>{rCopy.triggerLabel}</span>
@@ -220,7 +220,7 @@ export function HeaderBanner({
 
             <a
               href="tel:1930"
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 border border-rose-300/40 px-3.5 py-1.5 text-xs font-bold text-white transition shadow-[0_4px_14px_-4px_rgba(225,29,72,0.7)]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-rose-600 to-rose-500 hover:from-rose-500 hover:to-rose-400 border border-rose-300/40 px-3 py-1.5 text-xs font-bold text-white whitespace-nowrap transition shadow-[0_4px_14px_-4px_rgba(225,29,72,0.7)]"
             >
               <PhoneCall className="h-3.5 w-3.5 shrink-0" />
               <span>{copy.helplineButton}</span>

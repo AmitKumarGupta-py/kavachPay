@@ -1,4 +1,9 @@
-import type { AnalysisResponse } from "./types";
+import type {
+  AnalysisResponse,
+  AssistantChatResponse,
+  AssistantMessage,
+  AssistantStage,
+} from "./types";
 
 export class HttpApiError extends Error {
   readonly status: number;
@@ -218,4 +223,30 @@ export async function synthesizeSpeechTts(
     throw new HttpApiError(response.status, await parseErrorMessage(response));
   }
   return await response.blob();
+}
+
+export async function sendAssistantChat(params: {
+  messages: AssistantMessage[];
+  language: string;
+  simpleMode: boolean;
+  stage: AssistantStage;
+  caseContext?: string | null;
+  signal?: AbortSignal;
+}): Promise<AssistantChatResponse> {
+  const response = await fetch("/api/v1/assistant/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messages: params.messages,
+      language: params.language,
+      simple_mode: params.simpleMode,
+      stage: params.stage,
+      case_context: params.caseContext ?? null,
+    }),
+    signal: params.signal,
+  });
+  if (!response.ok) {
+    throw new HttpApiError(response.status, await parseErrorMessage(response));
+  }
+  return (await response.json()) as AssistantChatResponse;
 }

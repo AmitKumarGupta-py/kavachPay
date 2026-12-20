@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Brain,
   Clock,
   History,
   PhoneCall,
@@ -27,8 +26,8 @@ import { ResultDashboard } from "./components/ResultDashboard";
 import { RecoveryGuideModal } from "./components/RecoveryGuideModal";
 import { QuickWizardModal } from "./components/QuickWizardModal";
 import { CameraQrModal } from "./components/CameraQrModal";
+import { VoiceAssistantDrawer } from "./components/VoiceAssistantDrawer";
 import { SampleBar } from "./components/SampleBar";
-import { ThinkingPanel } from "./components/ThinkingPanel";
 import { RECOVERY_COPY } from "./data/recoveryGuide";
 import { SAMPLE_SCENARIOS } from "./data/samples";
 import { UI_COPY, LANGUAGE_OPTIONS, getLanguageMeta, type AppLanguage } from "./i18n";
@@ -148,13 +147,12 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResponse | null>(null);
   const [analyzedText, setAnalyzedText] = useState<string | null>(null);
-  const [liveThinking, setLiveThinking] = useState("");
   const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [streamStage, setStreamStage] = useState<string>("reading");
-  const [thinkingOpen, setThinkingOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [quickWizardOpen, setQuickWizardOpen] = useState(false);
   const [cameraQrOpen, setCameraQrOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [globalDragActive, setGlobalDragActive] = useState(false);
   const [elderMode, setElderMode] = useState<boolean>(() => {
     try {
@@ -360,9 +358,7 @@ export function App() {
     setLoading(true);
     setError(null);
     setResult(null);
-    setLiveThinking("");
     setStreamStage("reading");
-    setThinkingOpen(false);
     return controller;
   };
 
@@ -404,9 +400,8 @@ export function App() {
               setStreamStage(stage);
               setStreamStatus(msg);
             },
-            onThinkingDelta: (delta) => {
+            onThinkingDelta: () => {
               streamProgressed = true;
-              setLiveThinking((prev) => prev + delta);
             },
           },
           language,
@@ -432,9 +427,6 @@ export function App() {
       }
       if (!controller.signal.aborted) {
         setResult(data);
-        if (data.agent_thinking) {
-          setLiveThinking((prev) => prev || data.agent_thinking || "");
-        }
         recordHistory(
           data,
           customLabel ?? content.trim().split(/\s+/).slice(0, 5).join(" "),
@@ -478,9 +470,8 @@ export function App() {
               setStreamStage(stage);
               setStreamStatus(msg);
             },
-            onThinkingDelta: (delta) => {
+            onThinkingDelta: () => {
               streamProgressed = true;
-              setLiveThinking((prev) => prev + delta);
             },
           },
           language,
@@ -507,9 +498,6 @@ export function App() {
       }
       if (!controller.signal.aborted) {
         setResult(data);
-        if (data.agent_thinking) {
-          setLiveThinking((prev) => prev || data.agent_thinking || "");
-        }
         recordHistory(data, targetFile.name, null);
         scrollToResult();
       }
@@ -570,7 +558,6 @@ export function App() {
     setActiveSampleId(null);
     setResult(entry.result);
     setAnalyzedText(entry.analyzedText);
-    setLiveThinking(entry.result.agent_thinking ?? "");
     if (entry.analyzedText) {
       setActiveTab("text");
       setTextContent(entry.analyzedText);
@@ -604,8 +591,6 @@ export function App() {
   const progressPercent = Math.round(
     ((activeStageIdx + 0.65) / STAGE_IDS.length) * 100
   );
-  const showThinkingPanel = loading || Boolean(result) || Boolean(liveThinking);
-  const thinkingText = result?.agent_thinking ?? (liveThinking || null);
 
   return (
     <div className="min-h-screen flex flex-col kavach-canvas">
@@ -744,7 +729,7 @@ export function App() {
           loading={loading}
           error={error}
           elderMode={elderMode}
-          modalOpen={recoveryOpen || quickWizardOpen || cameraQrOpen}
+          modalOpen={recoveryOpen || quickWizardOpen || cameraQrOpen || assistantOpen}
           maxTextChars={backendLimits.maxTextChars}
           maxUploadBytes={backendLimits.maxUploadBytes}
           onLanguageChange={setLanguage}
@@ -865,22 +850,10 @@ export function App() {
                 })}
               </ol>
 
-              <div className="flex items-center gap-2">
-                {!elderMode && (
-                  <button
-                    type="button"
-                    onClick={() => setThinkingOpen((prev) => !prev)}
-                    className="inline-flex items-center gap-1 rounded-full bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 px-2.5 py-1 text-[11px] font-semibold text-cyan-900 transition"
-                  >
-                    <Brain className="h-3 w-3" />
-                    <span>{thinkingOpen ? copy.hideThinking : copy.watchLiveThinking}</span>
-                  </button>
-                )}
-                <span className="inline-flex items-center gap-1 text-xs font-mono text-slate-500">
-                  <Clock className="h-3.5 w-3.5" />
-                  {(elapsedMs / 1000).toFixed(1)}s
-                </span>
-              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-mono text-slate-500">
+                <Clock className="h-3.5 w-3.5" />
+                {(elapsedMs / 1000).toFixed(1)}s
+              </span>
             </div>
 
             <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
@@ -896,7 +869,7 @@ export function App() {
           </section>
         )}
 
-        {/* Result Cockpit & Thinking Panel */}
+        {/* Result Cockpit */}
         <div ref={resultSectionRef} className="space-y-5 scroll-mt-4">
           {result && (
             <ResultDashboard
@@ -912,17 +885,6 @@ export function App() {
                 setTextContent(edited);
                 void runTextAnalysis(edited, verificationRequested);
               }}
-            />
-          )}
-
-          {showThinkingPanel && !elderMode && (
-            <ThinkingPanel
-              thinking={thinkingText}
-              isOpen={thinkingOpen}
-              onToggle={() => setThinkingOpen((prev) => !prev)}
-              isStreaming={loading}
-              statusMessage={streamStatus}
-              language={language}
             />
           )}
         </div>
@@ -1002,6 +964,20 @@ export function App() {
           setActiveTab("text");
           setTextContent(payload.slice(0, backendLimits.maxTextChars ?? 12000));
         }}
+      />
+
+      <VoiceAssistantDrawer
+        open={assistantOpen}
+        onOpen={() => setAssistantOpen(true)}
+        onClose={() => setAssistantOpen(false)}
+        language={language}
+        elderMode={elderMode}
+        caseContext={
+          result
+            ? `Risk level: ${result.risk_category}. Summary: ${result.summary}`.slice(0, 500)
+            : null
+        }
+        onOpenRecoveryGuide={() => setRecoveryOpen(true)}
       />
     </div>
   );

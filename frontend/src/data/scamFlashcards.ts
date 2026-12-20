@@ -27,8 +27,8 @@ export const SCAM_FLASHCARDS: ScamFlashcard[] = [
     id: "electricity-apk",
     title: "Electricity Bill / Challan .APK",
     badge: "Malware",
-    hook: "SMS from a 10-digit personal number warns power will be cut tonight and sends a WhatsApp `.apk` file to 'pay ₹10'.",
-    goldenRule: "Never install `.apk` files from WhatsApp or SMS — they read your SMS OTPs silently. Check bills in official apps only.",
+    hook: "SMS from a 10-digit personal number warns power will be cut tonight and sends a WhatsApp .apk file to 'pay ₹10'.",
+    goldenRule: "Never install .apk files from WhatsApp or SMS — they read your SMS OTPs silently. Check bills in official apps only.",
   },
   {
     id: "prepaid-task",
@@ -42,6 +42,6 @@ export const SCAM_FLASHCARDS: ScamFlashcard[] = [
     title: "Fake Google-Ad Customer Care",
     badge: "Impersonation",
     hook: "You search a bank's phone number on Google, call a top ad result, and they ask you to install AnyDesk/QuickSupport.",
-    goldenRule: "Only use numbers from the back of your card or the bank's official `.bank.in` site (or inside KavachPay AI's Recovery Guide).",
+    goldenRule: "Only use numbers from the back of your card or the bank's official .bank.in site (or inside KavachPay AI's Recovery Guide).",
   },
 ];

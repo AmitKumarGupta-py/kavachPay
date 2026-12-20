@@ -79,3 +79,27 @@ export interface SampleScenario {
   content: string;
   localizedContent?: Partial<Record<string, string>>;
 }
+
+export type AssistantStage = "auto" | "before" | "after";
+
+export interface AssistantMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AssistantAction {
+  id: string;
+  label: string;
+  href: string;
+  kind: "tel" | "url" | "internal";
+}
+
+export interface AssistantChatResponse {
+  reply: string;
+  stage_detected: "before" | "after" | "general";
+  quick_replies: string[];
+  actions: AssistantAction[];
+  complaint_draft: IncidentReportDraft | null;
+  fallback_used: boolean;
+  language: string;
+}

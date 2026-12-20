@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.logging_config import logger
 from app.prompts import build_file_extraction_prompt, build_text_extraction_prompt
-from app.schemas import ExtractedEvidence
+from app.schemas import AssistantModelOutput, ExtractedEvidence
 from app.validators import to_gemini_audio_mime
 
 _CLIENT_CACHE: dict[tuple[str, int, str], genai.Client] = {}
@@ -733,6 +733,57 @@ class GeminiExtractionService:
         )
         async for item in self._stream_structured(prompt):
             yield item
+
+    def _generate_assistant_sync(self, prompt: str) -> AssistantModelOutput:
+        client = self._build_client()
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=AssistantModelOutput,
+            thinking_config=types.ThinkingConfig(
+                thinking_level="low",
+                include_thoughts=False,
+            ),
+        )
+        response = client.models.generate_content(
+            model=self.settings.GEMINI_MODEL,
+            contents=prompt,
+            config=config,
+        )
+        _log_usage_metadata(response, "assistant")
+        raw_json = response.text or ""
+        if not raw_json.strip():
+            raise ValueError("Assistant returned an empty response.")
+        return AssistantModelOutput.model_validate_json(raw_json)
+
+    async def generate_assistant_reply(self, prompt: str) -> AssistantModelOutput:
+        """Generate a fast, structured Sahayak guidance reply via Gemini."""
+        if not self.settings.GEMINI_API_KEY.strip():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="GEMINI_API_KEY is not configured on the backend.",
+            )
+        loop = asyncio.get_running_loop()
+        executor = get_gemini_executor(self.settings.GEMINI_MAX_CONCURRENCY)
+        try:
+            return await asyncio.wait_for(
+                loop.run_in_executor(executor, self._generate_assistant_sync, prompt),
+                timeout=min(self.settings.REQUEST_TIMEOUT_SECONDS, 25),
+            )
+        except asyncio.TimeoutError as exc:
+            logger.warning("Assistant chat timed out")
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Assistant response timed out.",
+            ) from exc
+        except genai_errors.APIError as exc:
+            logger.warning(f"Assistant chat API error (status={getattr(exc, 'code', None)})")
+            raise self._map_api_error(exc) from exc
+        except (ValidationError, ValueError) as exc:
+            logger.warning("Assistant chat returned invalid structured payload")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Assistant returned an invalid response.",
+            ) from exc
 
     async def stream_from_file(
         self,
